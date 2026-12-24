@@ -164,10 +164,6 @@
   .status.run{background:#e9f1ff;color:#1d4ed8}
   .time-pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:6px;font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .time-pill i{width:5px;height:5px;border-radius:50%;display:block;flex:none}
-  .dur{display:flex;align-items:center;gap:8px}
-  .dur-track{width:78px;height:6px;border-radius:4px;background:#eef2f8;overflow:hidden;flex:none}
-  .dur-fill{height:100%;border-radius:4px}
-  .dur-text{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
   tr.moia-row{background:#fbf9ff;box-shadow:inset 3px 0 0 #e6dcfb}
   tr.moia-row:hover{background:#f7f3ff}
   tr.moia-row td{border-bottom:1px dashed #ece4fb;padding-top:5px;padding-bottom:5px}
@@ -498,9 +494,7 @@ function scaleAt(t){
   return {
     solid: hsl(h, s, l),
     bg: hsl(h, Math.max(32, s * .62), 95),
-    fg: hsl(h, Math.max(45, s * .85), 30),
-    from: hsl(h, s * .95, Math.min(78, l + 16)),
-    to: hsl(h, s, l)
+    fg: hsl(h, Math.max(45, s * .85), 30)
   };
 }
 function timeColorFor(offsetMin, maxOffsetMin){
@@ -671,11 +665,8 @@ function durCell(n, basis){
   if (!n.start || !n.end) return '<span class="muted-dash">—</span>';
   const sec = (T(n.end) - T(n.start))/1000;
   const c = durColorFor(sec/60, basis.maxDur || 1);
-  const w = Math.max(3, Math.round(sec/1000 / ((basis.maxDur || 1)*60) * 100));
-  return '<div class="dur">'
-       + '<div class="dur-track"><div class="dur-fill" style="width:' + Math.min(100,w) + '%;background:linear-gradient(90deg,' + c.from + ',' + c.to + ')"></div></div>'
-       + '<span class="dur-text" style="color:' + c.fg + '">' + fmtDur(sec) + '</span>'
-       + '</div>';
+  return '<span class="time-pill" style="background:' + c.bg + ';color:' + c.fg + '">'
+       + '<i style="background:' + c.solid + '"></i>' + fmtDur(sec) + '</span>';
 }
 
 function renderKPIs(roots, rows){
