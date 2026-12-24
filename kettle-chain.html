@@ -150,6 +150,9 @@
   .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
   .tag.fold{background:#f3f5f9;color:#64748b;border-color:#e4e9f2}
+  .tag.hit{background:#e8f0ff;color:#1d4ed8;border-color:#cfdfff;font-weight:600}
+  tr.job-row.is-target{background:#f4f8ff}
+  tr.job-row.is-target td:first-child{box-shadow:inset 3px 0 0 #1d4ed8}
   .cell-task{font-size:11.5px;color:#5b6a80;white-space:nowrap}
   .lvl{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:18px;padding:0 5px;border:1px solid #dde6f2;border-radius:5px;background:#f8fafd;font-family:var(--mono);font-size:11px;color:#475569}
   .lvl.moia{border-style:dashed;border-color:#e3d8fb;background:#faf7ff;color:#7c5bb5;font-size:9.5px}
@@ -548,11 +551,50 @@ const $ = id => document.getElementById(id);
 /* =========================================================
    链路构建
    ========================================================= */
-function getRootKeys(){
-  if (state.target) return [state.target];
+function hasConsumer(k){ return (DOWN[k] || []).length > 0; }
+
+function chainEnds(){
   return Object.keys(NODES)
-    .filter(k => !PARENT[k] && (state.inst === 'ALL' || NODES[k].inst === state.inst))
+    .filter(k => !hasConsumer(k) && (state.inst === 'ALL' || NODES[k].inst === state.inst))
     .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || T(NODES[a].start) - T(NODES[b].start));
+}
+
+function containsInTree(root, target){
+  const seen = new Set();
+  const stack = [root];
+  while (stack.length){
+    const k = stack.pop();
+    if (k === target) return true;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    NODES[k].deps.forEach(d => stack.push(d));
+  }
+  return false;
+}
+
+/* 下游方向：从目标作业出发，找到最末端的消费作业作为树的根 */
+function terminalConsumers(target){
+  const reach = new Set();
+  const stack = [target];
+  while (stack.length){
+    const k = stack.pop();
+    (DOWN[k] || []).forEach(d => { if (!reach.has(d)){ reach.add(d); stack.push(d); } });
+  }
+  const list = Array.from(reach);
+  const ends = list.filter(k => !hasConsumer(k));
+  return ends.length ? ends : list;
+}
+
+function getRootKeys(){
+  if (state.direction === 'down'){
+    return state.target ? terminalConsumers(state.target) : [];
+  }
+  if (state.direction === 'up'){
+    return state.target ? [state.target] : chainEnds();
+  }
+  if (!state.target) return chainEnds();
+  const hit = chainEnds().filter(k => containsInTree(k, state.target));
+  return hit.length ? hit : [state.target];
 }
 
 function buildKeepSet(){
@@ -601,17 +643,15 @@ function buildRows(){
   const keep = buildKeepSet();
   const rows = [];
   const seen = new Set();
-  function walk(key, depth, dir){
-    if (seen.has(key)) return;
+  function walk(key, depth, path){
+    if (seen.has(key) || path.has(key)) return;
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
-    const step = dir === 'down' ? -1 : 1;
-    const rawKids = dir === 'down' ? (DOWN[key] || []) : n.deps;
-    const kids = sortKeys(rawKids.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
-    const dirKey = key + '|' + dir;
+    const kids = sortKeys(n.deps.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
+    const dirKey = key + '|' + depth;
     const collapsed = state.collapsed.has(dirKey);
-    rows.push({type:'job', key, dirKey, n, depth, dir, kidsCount:kids.length, hasKids:kids.length > 0, collapsed});
+    rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
     n.moia.forEach(m => {
       const mKey = key + '::' + m.flow;
       if (keep && state.query.trim()){
@@ -620,18 +660,15 @@ function buildRows(){
           || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
         if (!hitQ) return;
       }
-      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + step});
+      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
     });
-    if (!collapsed) kids.forEach(k => walk(k, depth + step, dir));
+    if (!collapsed){
+      const nextPath = new Set(path);
+      nextPath.add(key);
+      kids.forEach(k => walk(k, depth + 1, nextPath));
+    }
   }
-  if (state.direction === 'both'){
-    roots.forEach(k => {
-      walk(k, 0, 'up');
-      (DOWN[k] || []).forEach(d => walk(d, -1, 'down'));
-    });
-  } else {
-    roots.forEach(k => walk(k, 0, state.direction === 'down' ? 'down' : 'up'));
-  }
+  roots.forEach(k => walk(k, 0, new Set()));
   return {roots, rows};
 }
 
@@ -681,7 +718,7 @@ function renderKPIs(roots, rows){
   const moiaBad = moias.filter(r => r.n.status !== 1).length;
   const basis = computeBasis(rows);
   const span = basis ? fmtDur(basis.spanMs/1000) : '—';
-  const maxDepth = jobs.reduce((m,r) => Math.max(m, Math.abs(r.depth)), 0);
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
   const chainCount = jobs.filter(r => r.depth === 0).length;
   const data = [
     {label:'Kettle 作业', value:jobs.length, foot:chainCount + ' 条链路 · 最深 L' + maxDepth, accent:'#1d4ed8'},
@@ -726,7 +763,7 @@ function renderTable(rows, basis){
       return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
         + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
           + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
-        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (Math.abs(r.depth)*18) + 'px">'
+        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
           + '<span class="glyph">└</span>'
           + '<span class="flow-code moia" title="' + n.flow + '">' + n.flow + '</span></div></td>'
         + '<td class="cell-task muted-dash">—</td>'
@@ -742,15 +779,16 @@ function renderTable(rows, basis){
       : '<span class="twisty placeholder"></span>';
     const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
     const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
-    return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + '" data-key="' + r.key + '" data-type="job">'
+    const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
+    return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + (r.isTarget ? ' is-target' : '') + '" data-key="' + r.key + '" data-type="job">'
       + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
         + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
-      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (Math.abs(r.depth)*18) + 'px">'
+      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
-        + '<span class="tag">Kettle</span>' + moiaTag + foldTag + '</div></td>'
+        + '<span class="tag">Kettle</span>' + moiaTag + foldTag + hitTag + '</div></td>'
       + '<td class="cell-task mono">' + n.task + '</td>'
-      + '<td><span class="lvl" title="L0 为基准作业；正数为上游，负数为下游">L' + r.depth + '</span></td>'
+      + '<td><span class="lvl" title="按依赖树从根到叶逐级展开，L0 为根作业">L' + r.depth + '</span></td>'
       + '<td>' + statusPill(n.status) + '</td>'
       + '<td>' + timePill(n.start, basis) + '</td>'
       + '<td>' + timePill(n.end, basis) + '</td>'
@@ -785,7 +823,7 @@ function renderGantt(rows, basis){
     const tip = n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · ' + n.flow + ' · L' + r.depth
       + '\n' + fmtClock(n.start) + ' → ' + fmtClock(n.end) + ' · ' + fmtDur((T(n.end) - T(n.start))/1000);
     return '<div class="g-row" data-key="' + r.key + '" title="' + tip + '">'
-      + '<div class="g-label-row" style="padding-left:' + (4 + Math.abs(r.depth)*14) + 'px">'
+      + '<div class="g-label-row" style="padding-left:' + (4 + r.depth*14) + 'px">'
         + '<span class="g-inst">' + n.inst + '</span>'
         + '<span class="g-flow">' + n.flow + '</span></div>'
       + '<div class="g-track"><div class="g-bar" style="left:' + left + '%;width:' + width + '%;background:' + c.solid + '"></div></div>'
@@ -831,6 +869,10 @@ function render(){
   applyDateToNodes(state.date);
   if (state.direction === 'down' && !state.target){
     showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码，确定基准作业后再查看其下游依赖。');
+    return;
+  }
+  if (state.direction === 'down' && state.target && !(DOWN[state.target] || []).length){
+    showEmpty('该作业没有下游作业', '当前作业没有被其他 Kettle 作业依赖，可切换到“仅上游”或“上下游”查看其前置链路。');
     return;
   }
   const {roots, rows} = buildRows();
@@ -1052,10 +1094,9 @@ $('dirSwitch').addEventListener('click', e => {
 
 $('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
 $('btnCollapse').onclick = () => {
-  Object.keys(NODES).forEach(k => {
-    if (NODES[k].deps.length) state.collapsed.add(k + '|up');
-    if ((DOWN[k] || []).length) state.collapsed.add(k + '|down');
-  });
+  state.collapsed.clear();
+  const {rows} = buildRows();
+  rows.forEach(r => { if (r.type === 'job' && r.kidsCount) state.collapsed.add(r.dirKey); });
   render();
 };
 $('btnToggleGantt').onclick = () => { state.ganttOpen = !state.ganttOpen; render(); };
