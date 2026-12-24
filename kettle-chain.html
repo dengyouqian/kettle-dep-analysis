@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Kettle 作业依赖链执行分析</title>
+<style>
+  :root{
+    --bg:#f2f5f9;
+    --panel:#ffffff;
+    --line:#e3e8f0;
+    --line-soft:#eef2f7;
+    --text:#1c2534;
+    --muted:#697586;
+    --brand:#1d4ed8;
+    --brand-deep:#132a6b;
+    --shadow:0 1px 2px rgba(16,35,70,.04),0 10px 28px rgba(16,35,70,.06);
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 500px at 12% -10%, #e8effc 0%, rgba(232,239,252,0) 60%),
+      radial-gradient(900px 420px at 92% 0%, #eaf4f1 0%, rgba(234,244,241,0) 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:13px;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}
+  .muted-dash{color:#a4adbd;font-family:var(--mono)}
+
+  /* ---------- header ---------- */
+  .app-header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .app-header::before{content:"";display:block;height:3px;background:linear-gradient(90deg,#132a6b,#1d4ed8 45%,#0f766e)}
+  .header-inner{max-width:1600px;margin:0 auto;padding:13px 26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:12px;min-width:320px}
+  .brand-icon{width:38px;height:38px;border-radius:10px;background:linear-gradient(145deg,#1e3a8a,#2563eb 70%,#0f766e);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(30,58,138,.28)}
+  .brand-icon svg{width:20px;height:20px}
+  .brand h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.3px}
+  .brand p{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
+  .header-meta{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chip{font-size:11.5px;color:#4a5568;background:#f5f8fc;border:1px solid var(--line);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .chip b{color:#17233b;font-weight:600;font-family:var(--mono);font-size:11px}
+  .chip.demo{background:#fff7e8;border-color:#f5dfb8;color:#9a6516;font-weight:600}
+
+  main{max-width:1600px;margin:0 auto;padding:0 26px 40px}
+
+  /* ---------- filters ---------- */
+  .filters{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 18px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;box-shadow:var(--shadow)}
+  .field{display:flex;flex-direction:column;gap:6px;min-width:130px}
+  .field.grow{flex:1 1 210px;min-width:190px}
+  .field label{font-size:11px;color:var(--muted);letter-spacing:.2px}
+  input[type="date"],input[type="text"],select{
+    height:34px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;padding:0 10px;
+    font-size:12.5px;color:#1f2a3c;outline:none;font-family:inherit;
+  }
+  input[type="text"]{font-family:var(--mono);font-size:12px}
+  select{max-width:100%}
+  input:focus,select:focus{border-color:#8fb0f2;box-shadow:0 0 0 3px rgba(59,130,246,.13)}
+  .btn{height:34px;padding:0 14px;border-radius:7px;border:1px solid #dbe2ee;background:#fff;color:#33415a;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:#b9c8e2;background:#f7fafe}
+  .btn.primary{background:linear-gradient(180deg,#2563eb,#1d4ed8);border-color:#1d4ed8;color:#fff;box-shadow:0 4px 10px rgba(29,78,216,.22)}
+  .btn.primary:hover{background:linear-gradient(180deg,#1f57d8,#1a44bd)}
+  .btn.ghost{border-color:transparent;background:transparent;color:#5b6779}
+  .btn.ghost:hover{background:#f2f6fc}
+  .switch{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#3c4a60;cursor:pointer;user-select:none;height:34px;padding:0 10px;border:1px solid #dbe2ee;border-radius:7px;background:#fff}
+  .switch input{accent-color:#1d4ed8;width:14px;height:14px;cursor:pointer}
+
+  /* ---------- kpi ---------- */
+  .kpis{margin-top:14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+  .kpi{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 16px 12px 18px;box-shadow:var(--shadow);overflow:hidden}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent,#1d4ed8)}
+  .kpi-label{font-size:11px;color:var(--muted);display:block}
+  .kpi-value{display:block;margin-top:5px;font-size:23px;font-weight:660;letter-spacing:.2px;font-variant-numeric:tabular-nums;line-height:1.1}
+  .kpi-foot{display:block;margin-top:5px;font-size:10.5px;color:#93a0b4}
+
+  /* ---------- legend ---------- */
+  .legend-card{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 18px;display:flex;align-items:center;gap:30px;flex-wrap:wrap;box-shadow:var(--shadow)}
+  .legend-item{display:flex;align-items:center;gap:10px}
+  .legend-title{font-size:11.5px;color:#4c5a70;white-space:nowrap}
+  .ramp{width:170px;height:9px;border-radius:5px;border:1px solid rgba(15,35,70,.06)}
+  .ramp-labels{display:flex;flex-direction:column;font-size:10px;color:#8a94a6;line-height:1.25;font-family:var(--mono)}
+  .legend-note{margin-left:auto;font-size:11px;color:#8a94a6}
+
+  /* ---------- table card ---------- */
+  .table-card{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+  .table-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,#fff,#fcfdff)}
+  .toolbar-title{font-size:13.5px;font-weight:640;color:#1a2740}
+  .toolbar-sub{font-size:11.5px;color:var(--muted);margin-left:10px}
+  .toolbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .table-scroll{max-height:640px;overflow:auto}
+  table{width:100%;min-width:1300px;border-collapse:separate;border-spacing:0}
+  thead th{
+    position:sticky;top:0;z-index:2;background:#f7f9fc;text-align:left;
+    padding:9px 12px;font-size:11px;font-weight:600;color:#5b6779;letter-spacing:.3px;
+    border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  thead th .th-sub{display:block;font-weight:400;font-size:9.5px;color:#98a3b6;margin-top:1px;letter-spacing:0}
+  tbody td{padding:7px 12px;border-bottom:1px solid #f1f4f9;vertical-align:middle}
+  tbody tr:last-child td{border-bottom:none}
+  tr.job-row{cursor:pointer;transition:background .12s}
+  tr.job-row:hover{background:#f7faff}
+  tr.job-row.is-abn{background:#fffafa}
+  tr.job-row.is-abn:hover{background:#fff5f5}
+  tr.job-row.is-abn td:first-child{box-shadow:inset 3px 0 0 #ef4444}
+  td.cell-inst{white-space:nowrap}
+  .inst-code{display:block;font-family:var(--mono);font-size:12.5px;font-weight:650;color:#22314c;letter-spacing:.3px}
+  .inst-name{display:block;font-size:10px;color:#8d99ab;margin-top:1px}
+  .cell-flow{min-width:260px;overflow:hidden}
+  .flow-cell{display:flex;align-items:center;gap:7px;min-height:24px;min-width:0}
+  .twisty{width:17px;height:17px;flex:none;border:1px solid #d5deec;background:#fff;border-radius:5px;color:#64748b;font-size:10px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:.15s}
+  .twisty:hover{background:#eef4ff;border-color:#9db9ee;color:#1d4ed8}
+  .twisty.open{transform:rotate(90deg)}
+  .twisty.placeholder{border-color:transparent;background:transparent;cursor:default;width:17px}
+  .flow-code{font-family:var(--mono);font-size:12.5px;font-weight:640;color:#0f1c33;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+  .flow-code.moia{font-weight:500;color:#5b3fa8;font-size:11.5px;max-width:250px}
+  .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
+  .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e8dcff}
+  .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
+  .cell-task{font-size:11.5px;color:#5b6a80;white-space:nowrap}
+  .lvl{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:20px;padding:0 6px;border:1px solid #dde6f2;border-radius:5px;background:#f8fafd;font-family:var(--mono);font-size:11px;color:#475569}
+  .lvl.moia{border-style:dashed;border-color:#e3d8fb;background:#faf7ff;color:#7c5bb5;font-size:9.5px}
+  .status{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap}
+  .status i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+  .status.ok{background:#e9f8ef;color:#15803d}
+  .status.fail{background:#fdeceb;color:#b91c1c}
+  .status.idle{background:#f1f4f8;color:#64748b}
+  .status.run{background:#e9f1ff;color:#1d4ed8}
+  .time-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .time-pill i{width:5px;height:5px;border-radius:50%;display:block;flex:none}
+  .dur{display:flex;align-items:center;gap:8px}
+  .dur-track{width:92px;height:7px;border-radius:4px;background:#eef2f8;overflow:hidden;flex:none}
+  .dur-fill{height:100%;border-radius:4px}
+  .dur-text{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  tr.moia-row{background:#fbf9ff;box-shadow:inset 3px 0 0 #e6dcfb}
+  tr.moia-row:hover{background:#f7f3ff}
+  tr.moia-row td{border-bottom:1px dashed #ece4fb;padding-top:5px;padding-bottom:5px}
+  tr.moia-row .glyph{color:#a78bfa;font-family:var(--mono);font-size:12px;margin-right:2px}
+  .empty{padding:54px 20px;text-align:center;color:#8b96a8}
+  .empty strong{display:block;font-size:14px;color:#4a5872;margin-bottom:8px;font-weight:600}
+  .empty span{font-size:12px}
+
+  /* ---------- gantt ---------- */
+  .gantt-card{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+  .card-head{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line-soft)}
+  .card-title{font-size:13.5px;font-weight:640;color:#1a2740}
+  .card-sub{font-size:11.5px;color:var(--muted);margin-left:10px}
+  .card-head .btn{margin-left:auto}
+  .gantt{padding:6px 18px 14px}
+  .g-head{display:flex;height:26px;align-items:flex-end;border-bottom:1px solid var(--line-soft)}
+  .g-label{width:250px;flex:none;font-size:10.5px;color:#8b96a8;padding-left:2px;padding-bottom:4px}
+  .g-track-head{position:relative;flex:1;height:100%}
+  .g-tick{position:absolute;bottom:3px;transform:translateX(-50%);font-family:var(--mono);font-size:9.5px;color:#93a0b4}
+  .g-tick::after{content:"";position:absolute;left:50%;top:14px;width:1px;height:5px;background:#e2e8f2}
+  .g-body{position:relative}
+  .g-overlay{position:absolute;left:250px;right:0;top:0;bottom:0;pointer-events:none}
+  .g-gridline{position:absolute;top:0;bottom:0;width:1px;background:#f0f3f9}
+  .g-row{display:flex;align-items:center;height:23px;cursor:pointer}
+  .g-row:hover .g-flow{color:#1d4ed8}
+  .g-label-row{width:250px;flex:none;display:flex;align-items:center;gap:6px;padding-left:2px;overflow:hidden}
+  .g-flow{font-family:var(--mono);font-size:10.5px;color:#33415a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .g-inst{font-family:var(--mono);font-size:9px;color:#a3adbd;flex:none}
+  .g-track{position:relative;flex:1;height:100%}
+  .g-bar{position:absolute;top:6px;height:11px;border-radius:3px;opacity:.92}
+  .g-bar:hover{opacity:1;outline:1px solid rgba(15,35,70,.18)}
+
+  footer{max-width:1600px;margin:18px auto 0;padding:0 26px;font-size:11px;color:#93a0b4;line-height:1.7}
+  footer code{font-family:var(--mono);background:#eaeff7;color:#4b5b74;padding:1px 5px;border-radius:4px;font-size:10.5px}
+
+  /* ---------- drawer ---------- */
+  .backdrop{position:fixed;inset:0;background:rgba(15,26,45,.28);opacity:0;pointer-events:none;transition:.2s;z-index:40}
+  .backdrop.show{opacity:1;pointer-events:auto}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:410px;max-width:92vw;background:#fff;border-left:1px solid var(--line);box-shadow:-18px 0 50px rgba(15,35,70,.16);transform:translateX(102%);transition:transform .24s cubic-bezier(.3,.7,.4,1);z-index:41;display:flex;flex-direction:column}
+  .drawer.open{transform:none}
+  .drawer-head{padding:16px 20px 14px;border-bottom:1px solid var(--line-soft);display:flex;align-items:flex-start;gap:10px}
+  .drawer-head h3{margin:0;font-size:15px;font-family:var(--mono);letter-spacing:.3px;word-break:break-all}
+  .drawer-head .sub{font-size:11px;color:var(--muted);margin-top:4px}
+  .drawer-close{margin-left:auto;flex:none;width:28px;height:28px;border:none;background:#f3f6fb;border-radius:7px;color:#5b6779;font-size:15px;cursor:pointer;line-height:1}
+  .drawer-close:hover{background:#e9eef7}
+  .drawer-body{padding:16px 20px 24px;overflow:auto;flex:1}
+  .d-section{margin-bottom:18px}
+  .d-title{font-size:10.5px;color:#93a0b4;letter-spacing:.8px;text-transform:uppercase;margin-bottom:8px;font-weight:600}
+  .d-grid{display:grid;grid-template-columns:96px 1fr;gap:8px 10px;font-size:12px;align-items:center}
+  .d-grid dt{color:#8b96a8;font-size:11.5px}
+  .d-grid dd{margin:0;color:#22314c;word-break:break-all}
+  .d-dep{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line-soft);border-radius:7px;margin-bottom:6px;font-size:11.5px;background:#fbfcfe;cursor:pointer;transition:.12s}
+  .d-dep:hover{border-color:#c7d8f4;background:#f6faff}
+  .d-dep .code{font-family:var(--mono);font-size:11.5px;color:#17233b;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .d-dep .st{font-size:10px;color:#64748b;flex:none}
+  .d-empty{font-size:11.5px;color:#98a3b6;padding:6px 0}
+  .drawer-foot{padding:12px 20px 18px;border-top:1px solid var(--line-soft)}
+  .drawer-foot .btn{width:100%;justify-content:center;height:36px}
+
+  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:#1c2534;color:#fff;font-size:12px;padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;z-index:60;box-shadow:0 12px 30px rgba(15,25,45,.25)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:1200px){
+    .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .legend-note{margin-left:0}
+  }
+  @media (max-width:760px){
+    main,.header-inner{padding-left:14px;padding-right:14px}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .header-meta{margin-left:0}
+    .filters{padding:12px}
+    .legend-card{gap:16px}
+  }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9.5 14.5l5-5"/><path d="M7 17l-1.2 1.2a3.5 3.5 0 01-5-5L4 10"/><path d="M17 7l1.2-1.2a3.5 3.5 0 015 5L20 14"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Kettle 作业依赖链执行分析</h1>
+        <p>T+1 跑批 · OceanBase Oracle 模式 · 依赖链上下游作业执行情况</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <span class="chip">数据日期 SJRQ <b id="dataDateChip">2026-10-12</b></span>
+      <span class="chip">跑批日期 <b id="runDateChip">2026-10-13</b></span>
+      <span class="chip demo">演示数据</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="filters">
+    <div class="field">
+      <label>跑批日期</label>
+      <input type="date" id="fDate" value="2026-10-13"/>
+    </div>
+    <div class="field">
+      <label>实例代码（分行）</label>
+      <select id="fBranch"></select>
+    </div>
+    <div class="field grow">
+      <label>目标作业（基准，默认依赖链顶端）</label>
+      <select id="fTarget"></select>
+    </div>
+    <div class="field grow">
+      <label>作业 / 任务代码搜索</label>
+      <input type="text" id="fQuery" placeholder="如 J9235 / DLK_SL / 11118513"/>
+    </div>
+    <button class="btn" id="btnReset">重置</button>
+    <button class="btn primary" id="btnRefresh">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
+      刷新
+    </button>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="legend-card" id="legend"></section>
+
+  <section class="table-card">
+    <div class="table-toolbar">
+      <span class="toolbar-title">依赖链执行明细</span>
+      <span class="toolbar-sub" id="chainSummary"></span>
+      <div class="toolbar-actions">
+        <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
+        <button class="btn" id="btnExpand">全部展开</button>
+        <button class="btn" id="btnCollapse">全部折叠</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table id="tableEl">
+        <colgroup>
+          <col style="width:122px"/><col style="width:300px"/><col style="width:140px"/><col style="width:88px"/>
+          <col style="width:104px"/><col style="width:150px"/><col style="width:150px"/><col style="width:196px"/>
+        </colgroup>
+        <thead>
+          <tr>
+            <th>实例代码<span class="th-sub">分行标识</span></th>
+            <th>流程代码<span class="th-sub">Kettle 作业唯一标识</span></th>
+            <th>任务代码<span class="th-sub">流程代码 + 实例代码 / 日</span></th>
+            <th>所属层级<span class="th-sub">L0 = 依赖链顶端</span></th>
+            <th>处理状态</th>
+            <th>开始时间<span class="th-sub">按开始时间着色</span></th>
+            <th>完成时间<span class="th-sub">按完成时间着色</span></th>
+            <th>执行时长<span class="th-sub">10 分钟 / 档</span></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyState" hidden>
+      <strong id="emptyTitle">暂无数据</strong>
+      <span id="emptyDesc"></span>
+    </div>
+  </section>
+
+  <section class="gantt-card" id="ganttCard">
+    <div class="card-head">
+      <span class="card-title">链路时序视图</span>
+      <span class="card-sub">仅 Kettle 作业，横轴按开始时间定位，色阶与明细表一致</span>
+      <button class="btn ghost" id="btnToggleGantt">收起</button>
+    </div>
+    <div class="gantt" id="gantt"></div>
+  </section>
+
+  <footer>
+    数据来源：<code>PLA.PT_JC_RW_NEW</code>（作业实例：SLDM/LCDM/RWDM/CLZT/CL_KSSJ/CL_JZSJ）、
+    <code>PLA.PT_JC_RW_DEP</code>（依赖关系：DEP_LCDM/DEP_RWDM/DEP_CLZT）、
+    <code>PE.PT_JC_BD_RW_ZYYXL</code>（Moia 作业：FFMC/RWZT/KSSJ/JSSJ）。
+    Moia 作业仅作为 Kettle 作业的前置依赖展示，不参与 Kettle 链路层级计算。
+  </footer>
+</main>
+
+<div class="backdrop" id="backdrop"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <h3 id="drawerTitle">—</h3>
+      <div class="sub" id="drawerSub"></div>
+    </div>
+    <button class="drawer-close" id="drawerClose">×</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot" hidden></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   分支（实例代码）字典 —— 来自分行对照表
+   ========================================================= */
+const BRANCHES = [
+  ['002','总行'],['101','北京分行'],['102','上海分行'],['103','广州分行'],['105','武汉分行'],
+  ['106','大连分行'],['107','杭州分行'],['108','南京分行'],['109','太原分行'],['110','石家庄分行'],
+  ['111','重庆分行'],['112','西安分行'],['113','贵阳分行'],['115','福州分行'],['116','济南分行'],
+  ['117','汕头分行'],['118','深圳分行'],['119','宁波分行'],['120','成都分行'],['121','天津分行'],
+  ['122','昆明分行'],['123','泉州分行'],['124','海口分行'],['126','苏州分行'],['127','青岛分行'],
+  ['128','温州分行'],['129','厦门分行'],['130','郑州分行'],['131','长沙分行'],['133','长春分行'],
+  ['134','合肥分行'],['135','南昌分行'],['155','南宁分行'],['164','呼和浩特分行'],['165','沈阳分行'],
+  ['166','拉萨分行'],['167','兰州分行'],['168','哈尔滨分行'],['169','上海自贸区分行'],['170','乌鲁木齐分行'],
+  ['171','银川分行'],['172','西宁分行'],['201','香港分行'],['800','村镇银行']
+];
+const BRANCH_MAP = Object.fromEntries(BRANCHES);
+
+/* =========================================================
+   演示数据（结构完全对应 SQL 结果集）
+   依赖边：deps = Kettle 作业（DEP_LCDM / DEP_RWDM）
+          moia = Moia 前置依赖（DLK_ 开头）
+   ========================================================= */
+const NODES = {
+  /* ---------- 101 北京分行 ---------- */
+  '101:J9235': {inst:'101',flow:'J9235',task:'11118513',status:1,start:'2026-10-13 08:02:01',end:'2026-10-13 09:04:51',
+    deps:['101:J9594','101:J9806'],
+    moia:[{flow:'DLK_SL_TB8_RTL_CUST_FIN_ASSET_INFO',status:1,start:'2026-10-13 04:57:21',end:'2026-10-13 05:17:11'}]},
+  '101:J9594': {inst:'101',flow:'J9594',task:'11118516',status:1,start:'2026-10-13 07:31:01',end:'2026-10-13 07:56:38',
+    deps:['101:J9717','101:J9962'],
+    moia:[
+      {flow:'DLK_SL_TB8_RTL_LOAN_CRDT_AGT_SUM',status:1,start:'2026-10-13 02:49:39',end:'2026-10-13 02:52:43'},
+      {flow:'DLK_SL_SCA_T_G1104_S71_LOAN_ACCT',status:1,start:'2026-10-13 07:38:39',end:'2026-10-13 07:41:45'},
+      {flow:'DLK_SL_TB8_RTL_LOAN_AGT_SUM_BEJ',status:1,start:'2026-10-13 03:26:31',end:'2026-10-13 03:35:12'}
+    ]},
+  '101:J9717': {inst:'101',flow:'J9717',task:'11118517',status:1,start:'2026-10-13 05:13:01',end:'2026-10-13 05:22:16',
+    deps:['101:T800002275','101:T800002451'],
+    moia:[{flow:'DLK_SL_TB8_CORP_CUST_BASIC_INFO_SUM_BEJ',status:1,start:'2026-10-13 04:59:10',end:'2026-10-13 05:12:49'}]},
+  '101:J9962': {inst:'101',flow:'J9962',task:'11118522',status:1,start:'2026-10-13 02:31:01',end:'2026-10-13 02:49:24',
+    deps:[],moia:[{flow:'DLK_SL_TB8_ELEC_CARD_AGT_SUM',status:1,start:'2026-10-13 02:26:48',end:'2026-10-13 02:30:37'}]},
+  '101:T800002275': {inst:'101',flow:'T800002275',task:'11118523',status:1,start:'2026-10-13 01:10:01',end:'2026-10-13 01:10:06',deps:[],moia:[]},
+  '101:T800002451': {inst:'101',flow:'T800002451',task:'11118524',status:1,start:'2026-10-13 01:11:01',end:'2026-10-13 01:11:03',deps:[],moia:[]},
+  '101:J9806': {inst:'101',flow:'J9806',task:'11118518',status:1,start:'2026-10-13 05:58:01',end:'2026-10-13 06:54:25',
+    deps:['101:J9894','101:J9816'],
+    moia:[{flow:'DLK_SL_TB8_RTL_CUST_BASIC_INFO',status:1,start:'2026-10-13 05:29:47',end:'2026-10-13 05:56:32'}]},
+  '101:J9894': {inst:'101',flow:'J9894',task:'11118520',status:1,start:'2026-10-13 01:35:01',end:'2026-10-13 01:39:48',deps:[],moia:[]},
+  '101:J9816': {inst:'101',flow:'J9816',task:'11118519',status:1,start:'2026-10-13 01:39:01',end:'2026-10-13 01:39:38',deps:[],moia:[]},
+  '101:J9950': {inst:'101',flow:'J9950',task:'11118521',status:1,start:'2026-10-13 09:10:01',end:'2026-10-13 09:18:21',
+    deps:[],moia:[{flow:'DLK_SL_TB8_SM_CUST_CLASS',status:1,start:'2026-10-13 05:04:31',end:'2026-10-13 05:24:41'}]},
+  '101:J9490': {inst:'101',flow:'J9490',task:'11118514',status:1,start:'2026-10-13 01:36:01',end:'2026-10-13 01:37:32',deps:[],moia:[]},
+  '101:J9494': {inst:'101',flow:'J9494',task:'11118515',status:1,start:'2026-10-13 01:24:01',end:'2026-10-13 01:36:06',deps:[],moia:[]},
+
+  /* ---------- 102 上海分行 ---------- */
+  '102:J12882': {inst:'102',flow:'J12882',task:'11119101',status:1,start:'2026-10-13 08:29:02',end:'2026-10-13 08:30:59',
+    deps:['102:J809905275','102:J809905273'],moia:[]},
+  '102:J809905275': {inst:'102',flow:'J809905275',task:'11119102',status:1,start:'2026-10-13 08:21:02',end:'2026-10-13 08:22:32',
+    deps:['102:J12880'],moia:[]},
+  '102:J12880': {inst:'102',flow:'J12880',task:'11119104',status:1,start:'2026-10-13 07:16:02',end:'2026-10-13 07:18:24',
+    deps:['102:T115128'],moia:[]},
+  '102:T115128': {inst:'102',flow:'T115128',task:'11119106',status:1,start:'2026-10-13 07:12:02',end:'2026-10-13 07:14:46',deps:[],moia:[]},
+  '102:J809905273': {inst:'102',flow:'J809905273',task:'11119103',status:1,start:'2026-10-13 08:23:02',end:'2026-10-13 08:25:07',
+    deps:['102:J12881'],moia:[]},
+  '102:J12881': {inst:'102',flow:'J12881',task:'11119105',status:1,start:'2026-10-13 07:16:02',end:'2026-10-13 07:21:00',
+    deps:['102:T114044'],moia:[]},
+  '102:T114044': {inst:'102',flow:'T114044',task:'11119107',status:1,start:'2026-10-13 07:04:02',end:'2026-10-13 07:11:17',deps:[],moia:[]},
+  '102:J12765': {inst:'102',flow:'J12765',task:'11119108',status:1,start:'2026-10-13 05:14:02',end:'2026-10-13 05:18:07',
+    deps:['102:T113943'],moia:[]},
+  '102:T113943': {inst:'102',flow:'T113943',task:'11119109',status:1,start:'2026-10-13 05:08:02',end:'2026-10-13 05:13:37',deps:[],moia:[]},
+  '102:J10960': {inst:'102',flow:'J10960',task:'11119110',status:1,start:'2026-10-13 01:10:02',end:'2026-10-13 01:11:59',
+    deps:['102:T115566'],moia:[]},
+  '102:T115566': {inst:'102',flow:'T115566',task:'11119111',status:1,start:'2026-10-13 01:09:02',end:'2026-10-13 01:09:09',deps:[],moia:[]},
+  '102:J12863': {inst:'102',flow:'J12863',task:'11119112',status:1,start:'2026-10-13 01:42:02',end:'2026-10-13 01:43:23',
+    deps:['102:J80990372'],moia:[]},
+  '102:J80990372': {inst:'102',flow:'J80990372',task:'11119113',status:1,start:'2026-10-13 01:40:02',end:'2026-10-13 01:41:51',deps:[],moia:[]},
+  '102:J12856': {inst:'102',flow:'J12856',task:'11119114',status:1,start:'2026-10-13 05:23:02',end:'2026-10-13 05:24:32',
+    deps:['102:J80990354'],moia:[]},
+  '102:J80990354': {inst:'102',flow:'J80990354',task:'11119115',status:1,start:'2026-10-13 05:19:02',end:'2026-10-13 05:22:16',deps:[],moia:[]},
+
+  /* ---------- 118 深圳分行 ---------- */
+  '118:J13888': {inst:'118',flow:'J13888',task:'11119701',status:1,start:'2026-10-13 07:50:01',end:'2026-10-13 08:05:42',
+    deps:['118:J13610','118:J13720'],
+    moia:[{flow:'DLK_SL_TB8_CORP_CUST_BASIC_INFO_SUM_BEJ',status:1,start:'2026-10-13 07:18:40',end:'2026-10-13 07:41:05'}]},
+  '118:J13610': {inst:'118',flow:'J13610',task:'11119702',status:1,start:'2026-10-13 07:20:01',end:'2026-10-13 07:45:20',
+    deps:['118:J13608','118:T115902'],moia:[]},
+  '118:J13608': {inst:'118',flow:'J13608',task:'11119703',status:-1,start:'2026-10-13 06:40:01',end:'2026-10-13 07:10:30',deps:[],moia:[]},
+  '118:T115902': {inst:'118',flow:'T115902',task:'11119704',status:1,start:'2026-10-13 07:05:01',end:'2026-10-13 07:15:40',deps:[],moia:[]},
+  '118:J13720': {inst:'118',flow:'J13720',task:'11119705',status:1,start:'2026-10-13 06:58:01',end:'2026-10-13 07:48:00',
+    deps:[],moia:[{flow:'DLK_SL_TB8_RTL_CUST_BASIC_INFO',status:0,start:null,end:null}]},
+  '118:J13920': {inst:'118',flow:'J13920',task:'11119706',status:1,start:'2026-10-13 01:20:01',end:'2026-10-13 01:26:40',deps:[],moia:[]}
+};
+
+/* =========================================================
+   基础工具
+   ========================================================= */
+const T = s => s ? new Date(s.replace(' ','T')).getTime() : null;
+const pad = n => String(n).padStart(2,'0');
+const fmtClock = s => s ? s.slice(11) : '—';
+const clockFromMs = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+function fmtDur(sec){
+  sec = Math.round(sec);
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60;
+  if (h) return h + 'h' + pad(m) + 'm';
+  if (m) return m + 'm' + pad(s) + 's';
+  return s + 's';
+}
+const STATUS = {
+  '1':  {label:'成功', cls:'ok'},
+  '-1': {label:'失败', cls:'fail'},
+  '0':  {label:'未完成', cls:'idle'},
+  '2':  {label:'运行中', cls:'run'}
+};
+const MOIA_STATUS = { '1':{label:'就绪',cls:'ok'}, '0':{label:'未就绪',cls:'idle'} };
+
+/* 父子关系（取第一个父节点用于“只看异常/搜索”保留祖先） */
+const PARENT = {};
+Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { if (!PARENT[d]) PARENT[d] = k; }));
+const MOIA_MAP = {};
+Object.entries(NODES).forEach(([k,n]) => n.moia.forEach(m => { MOIA_MAP[k+'::'+m.flow] = Object.assign({inst:n.inst, parent:k}, m); }));
+
+/* =========================================================
+   色阶：时间（30min/档，绿→黄→红） / 时长（10min/档，青→蓝→紫）
+   ========================================================= */
+function timeColorAt(t){
+  t = Math.max(0, Math.min(1, t));
+  const hue = t < 0.5 ? 145 - 100*(t/0.5) : 45 - 45*((t-0.5)/0.5);
+  return {
+    bg: 'hsl(' + hue + ',72%,94%)',
+    fg: 'hsl(' + hue + ',62%,27%)',
+    solid: 'hsl(' + hue + ',68%,46%)'
+  };
+}
+function timeColorFor(offsetMin, maxOffsetMin){
+  const steps = Math.max(1, Math.ceil(maxOffsetMin/30));
+  const step = Math.max(0, Math.min(steps, Math.floor(offsetMin/30)));
+  return timeColorAt(step/steps);
+}
+function durColorAt(t){
+  t = Math.max(0, Math.min(1, t));
+  const hue = 196 + 104*t;
+  return {
+    bg: 'hsl(' + hue + ',70%,95%)',
+    fg: 'hsl(' + hue + ',55%,32%)',
+    from: 'hsl(' + hue + ',76%,63%)',
+    to: 'hsl(' + hue + ',66%,45%)'
+  };
+}
+function durColorFor(durMin, maxDurMin){
+  const steps = Math.max(1, Math.ceil(maxDurMin/10));
+  const step = Math.max(0, Math.min(steps, Math.floor(durMin/10)));
+  return durColorAt(step/steps);
+}
+
+/* =========================================================
+   状态
+   ========================================================= */
+const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, ganttOpen:true, collapsed:new Set() };
+const $ = id => document.getElementById(id);
+
+/* =========================================================
+   链路构建
+   ========================================================= */
+function getRootKeys(){
+  if (state.target) return [state.target];
+  return Object.keys(NODES)
+    .filter(k => !PARENT[k] && (state.inst === 'ALL' || NODES[k].inst === state.inst))
+    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || T(NODES[a].start) - T(NODES[b].start));
+}
+
+function buildKeepSet(){
+  const q = state.query.trim().toLowerCase();
+  if (!q && !state.abnormal) return null;
+  const keep = new Set();
+  function addAncestors(k){
+    let cur = k;
+    while (cur && !keep.has(cur)){ keep.add(cur); cur = PARENT[cur]; }
+  }
+  function addSubtree(k, seen){
+    seen = seen || new Set();
+    if (seen.has(k)) return;
+    seen.add(k);
+    NODES[k].deps.forEach(d => { keep.add(d); addSubtree(d, seen); });
+  }
+  Object.entries(NODES).forEach(([k,n]) => {
+    const hitQ = !q
+      || n.flow.toLowerCase().indexOf(q) >= 0
+      || n.task.indexOf(q) >= 0
+      || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0
+      || n.moia.some(m => m.flow.toLowerCase().indexOf(q) >= 0);
+    const hitAbn = !state.abnormal || n.status !== 1 || n.moia.some(m => m.status !== 1);
+    if (hitQ && hitAbn){
+      addAncestors(k);
+      if (q) addSubtree(k);
+    }
+  });
+  return keep;
+}
+
+function buildRows(){
+  const roots = getRootKeys();
+  const keep = buildKeepSet();
+  const rows = [];
+  const seen = new Set();
+  function walk(key, depth){
+    if (seen.has(key)) return;
+    if (keep && !keep.has(key)) return;
+    seen.add(key);
+    const n = NODES[key];
+    const collapsed = state.collapsed.has(key);
+    rows.push({type:'job', key, n, depth, hasKids:n.deps.length > 0, collapsed});
+    n.moia.forEach(m => {
+      const mKey = key + '::' + m.flow;
+      if (keep && state.query.trim()){
+        const q = state.query.trim().toLowerCase();
+        const hitQ = n.flow.toLowerCase().indexOf(q) >= 0 || n.task.indexOf(q) >= 0 || m.flow.toLowerCase().indexOf(q) >= 0
+          || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
+        if (!hitQ) return;
+      }
+      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
+    });
+    if (!collapsed) n.deps.forEach(k => walk(k, depth + 1));
+  }
+  roots.forEach(k => walk(k, 0));
+  return {roots, rows};
+}
+
+/* =========================================================
+   渲染：KPI / 图例 / 明细表 / 甘特
+   ========================================================= */
+function computeBasis(rows){
+  let t0 = Infinity, t1 = -Infinity, maxDur = 0;
+  rows.forEach(r => {
+    if (r.n.start) t0 = Math.min(t0, T(r.n.start));
+    if (r.n.end) t1 = Math.max(t1, T(r.n.end));
+    if (r.n.start && r.n.end) maxDur = Math.max(maxDur, (T(r.n.end) - T(r.n.start))/60000);
+  });
+  if (!isFinite(t0)) return null;
+  return {t0, t1, maxOffset:(t1-t0)/60000, maxDur, spanMs:t1-t0};
+}
+
+function statusPill(status){
+  const s = STATUS[String(status)] || {label:'未知', cls:'idle'};
+  return '<span class="status ' + s.cls + '"><i></i>' + s.label + '</span>';
+}
+function moiaStatusPill(status){
+  const s = MOIA_STATUS[String(status)] || {label:'未知', cls:'idle'};
+  return '<span class="status ' + s.cls + '"><i></i>' + s.label + '</span>';
+}
+function timePill(str, basis){
+  if (!str) return '<span class="muted-dash">—</span>';
+  const c = timeColorFor((T(str) - basis.t0)/60000, basis.maxOffset);
+  return '<span class="time-pill" style="background:' + c.bg + ';color:' + c.fg + '" title="' + str + '">'
+       + '<i style="background:' + c.solid + '"></i>' + fmtClock(str) + '</span>';
+}
+function durCell(n, basis){
+  if (!n.start || !n.end) return '<span class="muted-dash">—</span>';
+  const sec = (T(n.end) - T(n.start))/1000;
+  const c = durColorFor(sec/60, basis.maxDur || 1);
+  const w = Math.max(3, Math.round(sec/1000 / ((basis.maxDur || 1)*60) * 100));
+  return '<div class="dur">'
+       + '<div class="dur-track"><div class="dur-fill" style="width:' + Math.min(100,w) + '%;background:linear-gradient(90deg,' + c.from + ',' + c.to + ')"></div></div>'
+       + '<span class="dur-text" style="color:' + c.fg + '">' + fmtDur(sec) + '</span>'
+       + '</div>';
+}
+
+function renderKPIs(roots, rows){
+  const jobs = rows.filter(r => r.type === 'job');
+  const moias = rows.filter(r => r.type === 'moia');
+  const abn = jobs.filter(r => r.n.status !== 1).length;
+  const moiaBad = moias.filter(r => r.n.status !== 1).length;
+  const basis = computeBasis(rows);
+  const span = basis ? fmtDur(basis.spanMs/1000) : '—';
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
+  const chainCount = jobs.filter(r => r.depth === 0).length;
+  const data = [
+    {label:'Kettle 作业', value:jobs.length, foot:chainCount + ' 条链路 · 最深 L' + maxDepth, accent:'#1d4ed8'},
+    {label:'异常作业', value:abn, foot:abn ? '存在失败 / 未完成作业' : '全部成功', accent:abn ? '#dc2626' : '#16a34a'},
+    {label:'Moia 前置依赖', value:moias.length, foot:'仅作前置依赖，不参与链路分层', accent:'#7c3aed'},
+    {label:'Moia 未就绪', value:moiaBad, foot:moiaBad ? '前置未产出，需关注' : '全部就绪', accent:moiaBad ? '#d97706' : '#0f766e'},
+    {label:'链路总跨度', value:span, foot:basis ? clockFromMs(basis.t0) + ' → ' + clockFromMs(basis.t1) : '—', accent:'#0f766e'}
+  ];
+  $('kpis').innerHTML = data.map(d =>
+    '<div class="kpi" style="--accent:' + d.accent + '">'
+    + '<span class="kpi-label">' + d.label + '</span>'
+    + '<span class="kpi-value">' + d.value + '</span>'
+    + '<span class="kpi-foot">' + d.foot + '</span></div>'
+  ).join('');
+}
+
+function renderLegend(basis){
+  const timeStops = [0,.25,.5,.75,1].map(t => timeColorAt(t).solid).join(',');
+  const durStops = [0,.33,.66,1].map(t => durColorAt(t).to).join(',');
+  const startClock = basis ? clockFromMs(basis.t0) : '—';
+  const endClock = basis ? clockFromMs(basis.t1) : '—';
+  const maxDurLabel = basis ? (Math.ceil(basis.maxDur/10)*10 || 10) + 'm' : '—';
+  $('legend').innerHTML =
+    '<div class="legend-item">'
+      + '<span class="legend-title">开始 / 完成时间</span>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + timeStops + ')"></div>'
+      + '<div class="ramp-labels"><span>早 ' + startClock + '</span><span>晚 ' + endClock + '</span></div>'
+    + '</div>'
+    + '<div class="legend-item">'
+      + '<span class="legend-title">执行时长</span>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + durStops + ')"></div>'
+      + '<div class="ramp-labels"><span>≤10m</span><span>≥' + maxDurLabel + '</span></div>'
+    + '</div>'
+    + '<span class="legend-note">时间以链路最早开始时间为基准，每 30 分钟一档（绿 → 黄 → 红）；时长每 10 分钟一档（浅青 → 深紫），越长颜色越深。</span>';
+}
+
+function renderTable(rows, basis){
+  const tbody = $('tbody');
+  const html = rows.map(r => {
+    const n = r.n;
+    if (r.type === 'moia'){
+      return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
+        + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
+          + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+          + '<span class="glyph">└</span>'
+          + '<span class="flow-code moia" title="' + n.flow + '">' + n.flow + '</span>'
+          + '<span class="tag moia">Moia 前置</span></div></td>'
+        + '<td class="cell-task muted-dash">—</td>'
+        + '<td><span class="lvl moia">前置</span></td>'
+        + '<td>' + moiaStatusPill(n.status) + '</td>'
+        + '<td>' + timePill(n.start, basis) + '</td>'
+        + '<td>' + timePill(n.end, basis) + '</td>'
+        + '<td>' + durCell(n, basis) + '</td>'
+      + '</tr>';
+    }
+    const arrow = r.hasKids
+      ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.key + '" title="展开 / 折叠">▸</button>'
+      : '<span class="twisty placeholder"></span>';
+    const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
+    return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + '" data-key="' + r.key + '" data-type="job">'
+      + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
+        + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+        + arrow
+        + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
+        + '<span class="tag">Kettle</span>' + moiaTag + '</div></td>'
+      + '<td class="cell-task mono">' + n.task + '</td>'
+      + '<td><span class="lvl" title="L0 为依赖链顶端">L' + r.depth + '</span></td>'
+      + '<td>' + statusPill(n.status) + '</td>'
+      + '<td>' + timePill(n.start, basis) + '</td>'
+      + '<td>' + timePill(n.end, basis) + '</td>'
+      + '<td>' + durCell(n, basis) + '</td>'
+    + '</tr>';
+  }).join('');
+  tbody.innerHTML = html;
+  $('tableEl').hidden = rows.length === 0;
+  $('emptyState').hidden = rows.length !== 0;
+}
+
+function renderGantt(rows, basis){
+  const jobRows = rows.filter(r => r.type === 'job');
+  if (!basis || !jobRows.length){ $('gantt').innerHTML = ''; return; }
+  const span = basis.t1 - basis.t0 || 1;
+  const ticks = [];
+  const d = new Date(basis.t0);
+  d.setMinutes(0,0,0);
+  d.setHours(d.getHours() + 1);
+  for (let t = d.getTime(); t < basis.t1; t += 3600000){
+    ticks.push({left:(t - basis.t0)/span*100, label:pad(new Date(t).getHours()) + ':00'});
+  }
+  const head = '<div class="g-head"><div class="g-label">作业 / 分行</div><div class="g-track-head">'
+    + ticks.map(t => '<span class="g-tick" style="left:' + t.left + '%">' + t.label + '</span>').join('')
+    + '</div></div>';
+  const body = jobRows.map(r => {
+    const n = r.n;
+    if (!n.start || !n.end) return '';
+    const left = (T(n.start) - basis.t0)/span*100;
+    const width = Math.max(0.35, (T(n.end) - T(n.start))/span*100);
+    const c = timeColorFor((T(n.start) - basis.t0)/60000, basis.maxOffset);
+    const tip = n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · ' + n.flow + ' · L' + r.depth
+      + '\n' + fmtClock(n.start) + ' → ' + fmtClock(n.end) + ' · ' + fmtDur((T(n.end) - T(n.start))/1000);
+    return '<div class="g-row" data-key="' + r.key + '" title="' + tip + '">'
+      + '<div class="g-label-row" style="padding-left:' + (4 + r.depth*14) + 'px">'
+        + '<span class="g-inst">' + n.inst + '</span>'
+        + '<span class="g-flow">' + n.flow + '</span></div>'
+      + '<div class="g-track"><div class="g-bar" style="left:' + left + '%;width:' + width + '%;background:' + c.solid + '"></div></div>'
+      + '</div>';
+  }).join('');
+  const lines = ticks.map(t => '<span class="g-gridline" style="left:' + t.left + '%"></span>').join('');
+  $('gantt').innerHTML = head + '<div class="g-body">' + body
+    + '<div class="g-overlay">' + lines + '</div></div>';
+}
+
+$('gantt').addEventListener('click', e => {
+  const row = e.target.closest('.g-row[data-key]');
+  if (row) openDrawer(row.getAttribute('data-key'), 'job');
+});
+
+function renderSummary(roots, rows){
+  const jobs = rows.filter(r => r.type === 'job');
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
+  const chainCount = jobs.filter(r => r.depth === 0).length;
+  const base = state.target ? '目标作业 ' + NODES[state.target].flow : '依赖链顶端';
+  let scope;
+  if (state.target){
+    const n = NODES[state.target];
+    scope = n.inst + ' ' + BRANCH_MAP[n.inst] + ' · ' + base;
+  } else if (state.inst !== 'ALL'){
+    scope = state.inst + ' ' + BRANCH_MAP[state.inst] + ' · ' + base;
+  } else {
+    scope = '全部分行 · ' + base;
+  }
+  $('chainSummary').textContent = scope + ' · ' + chainCount + ' 条链路 · ' + jobs.length + ' 个 Kettle 作业 · 最深 L' + maxDepth;
+  $('runDateChip').textContent = state.date;
+}
+
+function showEmpty(title, desc){
+  $('tbody').innerHTML = '';
+  $('tableEl').hidden = true;
+  $('emptyState').hidden = false;
+  $('emptyTitle').textContent = title;
+  $('emptyDesc').textContent = desc;
+  $('kpis').innerHTML = '';
+  $('legend').innerHTML = '';
+  $('gantt').innerHTML = '';
+  $('chainSummary').textContent = '';
+  $('ganttCard').hidden = true;
+}
+
+function updateDataDate(){
+  if (!state.date) return;
+  const d = new Date(state.date + 'T00:00:00');
+  if (isNaN(d.getTime())) return;
+  d.setDate(d.getDate() - 1);
+  $('dataDateChip').textContent = d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+}
+
+/* =========================================================
+   主渲染
+   ========================================================= */
+function render(){
+  updateDataDate();
+  if (state.date !== '2026-10-13'){
+    showEmpty('该日期暂无演示数据', '演示数据仅提供 2026-10-13（数据日期 SJRQ = 2026-10-12），接入接口后可按日期查询。');
+    return;
+  }
+  const {roots, rows} = buildRows();
+  if (!rows.length){
+    showEmpty('该范围暂无作业数据', '当前分行 / 目标作业 / 过滤条件下没有匹配的 Kettle 作业。');
+    return;
+  }
+  const basis = computeBasis(rows);
+  $('ganttCard').hidden = !state.ganttOpen;
+  renderKPIs(roots, rows);
+  renderLegend(basis);
+  renderTable(rows, basis);
+  renderSummary(roots, rows);
+  if (state.ganttOpen) renderGantt(rows, basis);
+  $('btnToggleGantt').textContent = state.ganttOpen ? '收起' : '展开';
+}
+
+/* =========================================================
+   下拉框初始化
+   ========================================================= */
+function initBranchSelect(){
+  const sel = $('fBranch');
+  sel.innerHTML = '<option value="ALL">全部分行</option>'
+    + BRANCHES.map(([code,name]) => '<option value="' + code + '">' + code + ' ' + name + '</option>').join('');
+  sel.value = state.inst;
+}
+function initTargetSelect(){
+  const sel = $('fTarget');
+  const keys = Object.keys(NODES)
+    .filter(k => state.inst === 'ALL' || NODES[k].inst === state.inst)
+    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || NODES[a].flow.localeCompare(NODES[b].flow));
+  const opts = ['<option value="">依赖链顶端（全部）</option>'];
+  keys.forEach(k => {
+    const n = NODES[k];
+    opts.push('<option value="' + k + '">' + n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · ' + n.flow + '</option>');
+  });
+  sel.innerHTML = opts.join('');
+  if (state.target && !NODES[state.target]) state.target = '';
+  sel.value = state.target;
+}
+
+/* =========================================================
+   抽屉
+   ========================================================= */
+function openDrawer(key, type){
+  const drawer = $('drawer');
+  const body = $('drawerBody');
+  const foot = $('drawerFoot');
+  if (type === 'moia'){
+    const m = MOIA_MAP[key];
+    if (!m) return;
+    $('drawerTitle').textContent = m.flow;
+    $('drawerSub').textContent = 'Moia 前置依赖 · 实例 ' + m.inst + ' ' + (BRANCH_MAP[m.inst] || '');
+    body.innerHTML =
+      '<div class="d-section"><div class="d-title">执行情况</div><dl class="d-grid">'
+      + '<dt>依赖状态</dt><dd>' + moiaStatusPill(m.status) + '</dd>'
+      + '<dt>开始时间</dt><dd class="mono">' + (m.start || '—') + '</dd>'
+      + '<dt>完成时间</dt><dd class="mono">' + (m.end || '—') + '</dd>'
+      + '<dt>执行时长</dt><dd class="mono">' + (m.start && m.end ? fmtDur((T(m.end) - T(m.start))/1000) : '—') + '</dd>'
+      + '</dl></div>'
+      + '<div class="d-section"><div class="d-title">展示说明</div>'
+      + '<div class="d-empty">Moia 作业（DLK_ 开头）仅作为 Kettle 流程的前置依赖，不参与 Kettle 依赖链层级计算；状态 0 表示前置未产出。</div></div>';
+    foot.hidden = true;
+  } else {
+    const n = NODES[key];
+    if (!n) return;
+    $('drawerTitle').textContent = n.flow;
+    $('drawerSub').textContent = n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · 任务 ' + n.task;
+    const dur = n.start && n.end ? fmtDur((T(n.end) - T(n.start))/1000) : '—';
+    body.innerHTML =
+      '<div class="d-section"><div class="d-title">作业实例</div><dl class="d-grid">'
+      + '<dt>实例代码</dt><dd class="mono">' + n.inst + ' <span class="muted">' + (BRANCH_MAP[n.inst] || '') + '</span></dd>'
+      + '<dt>流程代码</dt><dd class="mono">' + n.flow + '</dd>'
+      + '<dt>任务代码</dt><dd class="mono">' + n.task + '</dd>'
+      + '<dt>所属层级</dt><dd>' + (state.target === key ? '基准作业（链路顶端）' : '目标作业的上游依赖') + '</dd>'
+      + '<dt>处理状态</dt><dd>' + statusPill(n.status) + '</dd>'
+      + '</dl></div>'
+      + '<div class="d-section"><div class="d-title">时间</div><dl class="d-grid">'
+      + '<dt>开始时间</dt><dd class="mono">' + (n.start || '—') + '</dd>'
+      + '<dt>完成时间</dt><dd class="mono">' + (n.end || '—') + '</dd>'
+      + '<dt>执行时长</dt><dd class="mono">' + dur + '</dd>'
+      + '</dl></div>'
+      + '<div class="d-section"><div class="d-title">上游 Kettle 依赖（' + n.deps.length + '）</div>'
+      + (n.deps.length ? n.deps.map(k => {
+          const d = NODES[k];
+          const st = (STATUS[String(d.status)] || {label:'未知'}).label;
+          return '<div class="d-dep" data-jump="' + k + '"><span class="code">' + d.flow + '</span>'
+            + '<span class="st">' + st + ' · ' + (d.start ? fmtClock(d.start) : '—') + '</span></div>';
+        }).join('') : '<div class="d-empty">无 Kettle 依赖（链路起点）</div>')
+      + '</div>'
+      + '<div class="d-section"><div class="d-title">Moia 前置依赖（' + n.moia.length + '）</div>'
+      + (n.moia.length ? n.moia.map(m => {
+          return '<div class="d-dep" data-moia="' + key + '::' + m.flow + '"><span class="code" style="color:#6d3fc0">' + m.flow + '</span>'
+            + '<span class="st">' + ((MOIA_STATUS[String(m.status)] || {label:'未知'}).label) + '</span></div>';
+        }).join('') : '<div class="d-empty">无 Moia 前置依赖</div>')
+      + '</div>';
+    foot.hidden = false;
+    foot.innerHTML = '<button class="btn primary" id="btnAsBase">以该作业为基准查看依赖链</button>';
+    $('btnAsBase').onclick = () => {
+      state.target = key;
+      state.inst = n.inst;
+      state.collapsed.clear();
+      $('fBranch').value = state.inst;
+      initTargetSelect();
+      render();
+      closeDrawer();
+    };
+  }
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden','false');
+  $('backdrop').classList.add('show');
+  $('drawerBody').scrollTop = 0;
+}
+function closeDrawer(){
+  $('drawer').classList.remove('open');
+  $('drawer').setAttribute('aria-hidden','true');
+  $('backdrop').classList.remove('show');
+}
+
+/* =========================================================
+   事件
+   ========================================================= */
+$('tbody').addEventListener('click', e => {
+  const tw = e.target.closest('[data-twisty]');
+  if (tw){
+    e.stopPropagation();
+    const k = tw.getAttribute('data-twisty');
+    if (state.collapsed.has(k)) state.collapsed.delete(k); else state.collapsed.add(k);
+    render();
+    return;
+  }
+  const tr = e.target.closest('tr[data-key]');
+  if (!tr) return;
+  openDrawer(tr.getAttribute('data-key'), tr.getAttribute('data-type'));
+});
+
+$('drawerBody').addEventListener('click', e => {
+  const jump = e.target.closest('[data-jump]');
+  if (jump){
+    const k = jump.getAttribute('data-jump');
+    openDrawer(k, 'job');
+    return;
+  }
+  const mo = e.target.closest('[data-moia]');
+  if (mo){ openDrawer(mo.getAttribute('data-moia'), 'moia'); }
+});
+$('drawerClose').onclick = closeDrawer;
+$('backdrop').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+$('fDate').addEventListener('change', e => {
+  state.date = e.target.value;
+  state.collapsed.clear();
+  render();
+});
+$('fBranch').addEventListener('change', e => {
+  state.inst = e.target.value;
+  state.target = '';
+  state.collapsed.clear();
+  initTargetSelect();
+  render();
+});
+$('fTarget').addEventListener('change', e => {
+  state.target = e.target.value;
+  if (state.target){ state.inst = NODES[state.target].inst; $('fBranch').value = state.inst; initTargetSelect(); }
+  state.collapsed.clear();
+  render();
+});
+$('fQuery').addEventListener('input', e => { state.query = e.target.value; render(); });
+$('abnormalOnly').addEventListener('change', e => { state.abnormal = e.target.checked; render(); });
+
+$('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
+$('btnCollapse').onclick = () => {
+  Object.keys(NODES).forEach(k => { if (NODES[k].deps.length) state.collapsed.add(k); });
+  render();
+};
+$('btnToggleGantt').onclick = () => { state.ganttOpen = !state.ganttOpen; render(); };
+$('btnRefresh').onclick = () => {
+  render();
+  toast('已刷新（演示数据）');
+};
+$('btnReset').onclick = () => {
+  state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
+  state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
+  $('fDate').value = '2026-10-13';
+  $('fQuery').value = '';
+  $('abnormalOnly').checked = false;
+  initBranchSelect(); initTargetSelect();
+  render();
+  toast('已重置筛选条件');
+};
+
+let toastTimer = null;
+function toast(msg){
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+initBranchSelect();
+initTargetSelect();
+render();
+</script>
+</body>
+</html>
