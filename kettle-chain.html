@@ -892,8 +892,10 @@ function openDrawer(key, type){
       + '</div>'
       + '<div class="d-section"><div class="d-title">前置 Moia 依赖（' + n.moia.length + '）</div>'
       + (n.moia.length ? n.moia.map(m => {
+          const label = (MOIA_STATUS[String(m.status)] || {label:'未知'}).label;
+          const readyAt = m.status === 1 ? (m.end || m.start) : null;
           return '<div class="d-dep" data-moia="' + key + '::' + m.flow + '"><span class="code" style="color:#6d3fc0">' + m.flow + '</span>'
-            + '<span class="st">' + ((MOIA_STATUS[String(m.status)] || {label:'未知'}).label) + '</span></div>';
+            + '<span class="st">' + label + (readyAt ? ' · ' + fmtClock(readyAt) : '') + '</span></div>';
         }).join('') : '<div class="d-empty">无前置 Moia 依赖</div>')
       + '</div>';
     foot.hidden = false;
