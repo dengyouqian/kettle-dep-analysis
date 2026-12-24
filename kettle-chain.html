@@ -259,9 +259,6 @@
       </div>
     </div>
     <div class="header-meta">
-      <span class="chip">数据日期 SJRQ <b id="dataDateChip">2026-10-12</b></span>
-      <span class="chip">跑批日期 <b id="runDateChip">2026-10-13</b></span>
-      <span class="chip demo">演示数据</span>
       <span class="hdr-divider"></span>
       <span class="hdr-status"><i></i>数据已同步</span>
       <button class="hdr-icon" id="hdrRefresh" title="刷新数据" aria-label="刷新数据">
@@ -772,10 +769,6 @@ $('gantt').addEventListener('click', e => {
   if (row) openDrawer(row.getAttribute('data-key'), 'job');
 });
 
-function renderSummary(roots, rows){
-  $('runDateChip').textContent = state.date;
-}
-
 function showEmpty(title, desc){
   $('tbody').innerHTML = '';
   $('tableEl').hidden = true;
@@ -788,19 +781,10 @@ function showEmpty(title, desc){
   $('ganttCard').hidden = true;
 }
 
-function updateDataDate(){
-  if (!state.date) return;
-  const d = new Date(state.date + 'T00:00:00');
-  if (isNaN(d.getTime())) return;
-  d.setDate(d.getDate() - 1);
-  $('dataDateChip').textContent = d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
-}
-
 /* =========================================================
    主渲染
    ========================================================= */
 function render(){
-  updateDataDate();
   if (state.date !== '2026-10-13'){
     showEmpty('该日期暂无演示数据', '演示数据仅提供 2026-10-13（数据日期 SJRQ = 2026-10-12），接入接口后可按日期查询。');
     return;
@@ -819,7 +803,6 @@ function render(){
   renderKPIs(roots, rows);
   renderLegend(basis);
   renderTable(rows, basis);
-  renderSummary(roots, rows);
   if (state.ganttOpen) renderGantt(rows, basis);
   $('btnToggleGantt').textContent = state.ganttOpen ? '收起' : '展开';
 }
