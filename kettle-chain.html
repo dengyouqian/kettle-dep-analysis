@@ -72,6 +72,12 @@
   .btn.ghost:hover{background:#f2f6fc}
   .switch{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#3c4a60;cursor:pointer;user-select:none;height:34px;padding:0 10px;border:1px solid #dbe2ee;border-radius:7px;background:#fff}
   .switch input{accent-color:#1d4ed8;width:14px;height:14px;cursor:pointer}
+  .segmented{display:inline-flex;height:34px;border:1px solid #dbe2ee;border-radius:7px;overflow:hidden;background:#fff;flex:none}
+  .segmented button{border:0;border-right:1px solid #e9eef7;background:transparent;color:#5b6779;font-size:12.5px;padding:0 13px;cursor:pointer;white-space:nowrap;transition:.15s}
+  .segmented button:last-child{border-right:0}
+  .segmented button:hover{background:#f6f9fe}
+  .segmented button.active{background:#eef4ff;color:#1d4ed8;font-weight:600;box-shadow:inset 0 -2px 0 #1d4ed8}
+  .filters .segmented{margin-left:auto}
 
   /* ---------- kpi ---------- */
   .kpis{margin-top:14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
@@ -124,6 +130,8 @@
   .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
   .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e8dcff}
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
+  .tag.up{background:#eef5ff;color:#1d4ed8;border-color:#d9e7ff}
+  .tag.down{background:#fff1f2;color:#be123c;border-color:#ffdbe0}
   .cell-task{font-size:11.5px;color:#5b6a80;white-space:nowrap}
   .lvl{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:20px;padding:0 6px;border:1px solid #dde6f2;border-radius:5px;background:#f8fafd;font-family:var(--mono);font-size:11px;color:#475569}
   .lvl.moia{border-style:dashed;border-color:#e3d8fb;background:#faf7ff;color:#7c5bb5;font-size:9.5px}
@@ -256,6 +264,11 @@
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
       刷新
     </button>
+    <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
+      <button type="button" data-dir="both" class="active">上下游</button>
+      <button type="button" data-dir="up">仅上游</button>
+      <button type="button" data-dir="down">仅下游</button>
+    </div>
   </section>
 
   <section class="kpis" id="kpis"></section>
@@ -446,6 +459,9 @@ const MOIA_STATUS = { '1':{label:'就绪',cls:'ok'}, '0':{label:'未就绪',cls:
 /* 父子关系（取第一个父节点用于“只看异常/搜索”保留祖先） */
 const PARENT = {};
 Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { if (!PARENT[d]) PARENT[d] = k; }));
+/* 下游关系：反向索引，key -> 依赖它的作业 */
+const DOWN = {};
+Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { (DOWN[d] = DOWN[d] || []).push(k); }));
 const MOIA_MAP = {};
 Object.entries(NODES).forEach(([k,n]) => n.moia.forEach(m => { MOIA_MAP[k+'::'+m.flow] = Object.assign({inst:n.inst, parent:k}, m); }));
 
@@ -485,7 +501,8 @@ function durColorFor(durMin, maxDurMin){
 /* =========================================================
    状态
    ========================================================= */
-const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, ganttOpen:true, collapsed:new Set() };
+const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set() };
+const DIR_LABEL = { both:'上下游', up:'仅上游', down:'仅下游' };
 const $ = id => document.getElementById(id);
 
 /* =========================================================
@@ -532,13 +549,15 @@ function buildRows(){
   const keep = buildKeepSet();
   const rows = [];
   const seen = new Set();
-  function walk(key, depth){
+  function walk(key, depth, dir){
     if (seen.has(key)) return;
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
+    const step = (state.direction === 'both' && dir === 'down') ? -1 : 1;
+    const kids = dir === 'down' ? (DOWN[key] || []) : n.deps;
     const collapsed = state.collapsed.has(key);
-    rows.push({type:'job', key, n, depth, hasKids:n.deps.length > 0, collapsed});
+    rows.push({type:'job', key, n, depth, dir, hasKids:kids.length > 0, collapsed});
     n.moia.forEach(m => {
       const mKey = key + '::' + m.flow;
       if (keep && state.query.trim()){
@@ -547,11 +566,18 @@ function buildRows(){
           || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
         if (!hitQ) return;
       }
-      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
+      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + step});
     });
-    if (!collapsed) n.deps.forEach(k => walk(k, depth + 1));
+    if (!collapsed) kids.forEach(k => walk(k, depth + step, dir));
   }
-  roots.forEach(k => walk(k, 0));
+  if (state.direction === 'both'){
+    roots.forEach(k => {
+      walk(k, 0, 'up');
+      (DOWN[k] || []).forEach(d => walk(d, -1, 'down'));
+    });
+  } else {
+    roots.forEach(k => walk(k, 0, state.direction === 'down' ? 'down' : 'up'));
+  }
   return {roots, rows};
 }
 
@@ -601,7 +627,7 @@ function renderKPIs(roots, rows){
   const moiaBad = moias.filter(r => r.n.status !== 1).length;
   const basis = computeBasis(rows);
   const span = basis ? fmtDur(basis.spanMs/1000) : '—';
-  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, Math.abs(r.depth)), 0);
   const chainCount = jobs.filter(r => r.depth === 0).length;
   const data = [
     {label:'Kettle 作业', value:jobs.length, foot:chainCount + ' 条链路 · 最深 L' + maxDepth, accent:'#1d4ed8'},
@@ -646,7 +672,7 @@ function renderTable(rows, basis){
       return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
         + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
           + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
-        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (Math.abs(r.depth)*18) + 'px">'
           + '<span class="glyph">└</span>'
           + '<span class="flow-code moia" title="' + n.flow + '">' + n.flow + '</span>'
           + '<span class="tag moia">Moia 前置</span></div></td>'
@@ -662,15 +688,18 @@ function renderTable(rows, basis){
       ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.key + '" title="展开 / 折叠">▸</button>'
       : '<span class="twisty placeholder"></span>';
     const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
+    const dirTag = (state.direction === 'both' && r.depth !== 0)
+      ? (r.depth < 0 ? '<span class="tag down">下游</span>' : '<span class="tag up">上游</span>')
+      : '';
     return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + '" data-key="' + r.key + '" data-type="job">'
       + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
         + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
-      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (Math.abs(r.depth)*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
-        + '<span class="tag">Kettle</span>' + moiaTag + '</div></td>'
+        + '<span class="tag">Kettle</span>' + dirTag + moiaTag + '</div></td>'
       + '<td class="cell-task mono">' + n.task + '</td>'
-      + '<td><span class="lvl" title="L0 为依赖链顶端">L' + r.depth + '</span></td>'
+      + '<td><span class="lvl" title="L0 为基准作业；正数为上游，负数为下游">L' + r.depth + '</span></td>'
       + '<td>' + statusPill(n.status) + '</td>'
       + '<td>' + timePill(n.start, basis) + '</td>'
       + '<td>' + timePill(n.end, basis) + '</td>'
@@ -705,7 +734,7 @@ function renderGantt(rows, basis){
     const tip = n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · ' + n.flow + ' · L' + r.depth
       + '\n' + fmtClock(n.start) + ' → ' + fmtClock(n.end) + ' · ' + fmtDur((T(n.end) - T(n.start))/1000);
     return '<div class="g-row" data-key="' + r.key + '" title="' + tip + '">'
-      + '<div class="g-label-row" style="padding-left:' + (4 + r.depth*14) + 'px">'
+      + '<div class="g-label-row" style="padding-left:' + (4 + Math.abs(r.depth)*14) + 'px">'
         + '<span class="g-inst">' + n.inst + '</span>'
         + '<span class="g-flow">' + n.flow + '</span></div>'
       + '<div class="g-track"><div class="g-bar" style="left:' + left + '%;width:' + width + '%;background:' + c.solid + '"></div></div>'
@@ -723,7 +752,7 @@ $('gantt').addEventListener('click', e => {
 
 function renderSummary(roots, rows){
   const jobs = rows.filter(r => r.type === 'job');
-  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, Math.abs(r.depth)), 0);
   const chainCount = jobs.filter(r => r.depth === 0).length;
   const base = state.target ? '目标作业 ' + NODES[state.target].flow : '依赖链顶端';
   let scope;
@@ -735,7 +764,7 @@ function renderSummary(roots, rows){
   } else {
     scope = '全部分行 · ' + base;
   }
-  $('chainSummary').textContent = scope + ' · ' + chainCount + ' 条链路 · ' + jobs.length + ' 个 Kettle 作业 · 最深 L' + maxDepth;
+  $('chainSummary').textContent = scope + ' · ' + DIR_LABEL[state.direction] + ' · ' + chainCount + ' 条链路 · ' + jobs.length + ' 个 Kettle 作业 · 最深 L' + maxDepth;
   $('runDateChip').textContent = state.date;
 }
 
@@ -769,6 +798,10 @@ function render(){
     showEmpty('该日期暂无演示数据', '演示数据仅提供 2026-10-13（数据日期 SJRQ = 2026-10-12），接入接口后可按日期查询。');
     return;
   }
+  if (state.direction === 'down' && !state.target){
+    showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码或任务代码，确定基准作业后再查看其下游依赖。');
+    return;
+  }
   const {roots, rows} = buildRows();
   if (!rows.length){
     showEmpty('该范围暂无作业数据', '当前分行 / 目标作业 / 过滤条件下没有匹配的 Kettle 作业。');
@@ -795,6 +828,11 @@ function initBranchSelect(){
 }
 function syncTargetInput(){
   $('fTarget').value = state.target ? NODES[state.target].flow : '';
+}
+function syncDirSwitch(){
+  document.querySelectorAll('#dirSwitch button').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-dir') === state.direction);
+  });
 }
 function applyTargetSearch(){
   const raw = $('fTarget').value.trim();
@@ -955,6 +993,14 @@ $('fTarget').addEventListener('input', e => {
   }
 });
 $('abnormalOnly').addEventListener('change', e => { state.abnormal = e.target.checked; render(); });
+$('dirSwitch').addEventListener('click', e => {
+  const btn = e.target.closest('[data-dir]');
+  if (!btn) return;
+  state.direction = btn.getAttribute('data-dir');
+  state.collapsed.clear();
+  syncDirSwitch();
+  render();
+});
 
 $('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
 $('btnCollapse').onclick = () => {
@@ -968,10 +1014,12 @@ $('btnRefresh').onclick = () => {
 };
 $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
+  state.direction = 'both';
   state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
   $('fDate').value = '2026-10-13';
   $('abnormalOnly').checked = false;
   initBranchSelect(); syncTargetInput();
+  syncDirSwitch();
   render();
   toast('已重置筛选条件');
 };
@@ -990,6 +1038,7 @@ function toast(msg){
    ========================================================= */
 initBranchSelect();
 syncTargetInput();
+syncDirSwitch();
 render();
 </script>
 </body>
