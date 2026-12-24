@@ -55,6 +55,7 @@
   .filters{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 18px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;box-shadow:var(--shadow)}
   .field{display:flex;flex-direction:column;gap:6px;min-width:130px}
   .field.grow{flex:1 1 210px;min-width:190px}
+  .field.code-field{flex:0 0 176px;width:176px;min-width:176px}
   .field label{font-size:11px;color:var(--muted);letter-spacing:.2px}
   input[type="date"],input[type="text"],select{
     height:34px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;padding:0 10px;
@@ -246,10 +247,9 @@
       <label>实例 / 分行</label>
       <select id="fBranch"></select>
     </div>
-    <div class="field grow">
+    <div class="field code-field">
       <label>作业检索</label>
-      <input type="text" id="fTarget" list="targetList" placeholder="流程代码 / 任务代码" autocomplete="off"/>
-      <datalist id="targetList"></datalist>
+      <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
     </div>
     <div class="field grow">
       <label>作业 / 任务代码搜索</label>
@@ -797,16 +797,6 @@ function initBranchSelect(){
     + BRANCHES.map(([code,name]) => '<option value="' + code + '">' + code + ' ' + name + '</option>').join('');
   sel.value = state.inst;
 }
-function initTargetList(){
-  const keys = Object.keys(NODES)
-    .filter(k => state.inst === 'ALL' || NODES[k].inst === state.inst)
-    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || NODES[a].flow.localeCompare(NODES[b].flow));
-  $('targetList').innerHTML = keys.map(k => {
-    const n = NODES[k];
-    return '<option value="' + n.flow + '">' + n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · 任务 ' + n.task + '</option>';
-  }).join('');
-  if (state.target && !NODES[state.target]) state.target = '';
-}
 function syncTargetInput(){
   $('fTarget').value = state.target ? NODES[state.target].flow : '';
 }
@@ -832,7 +822,6 @@ function applyTargetSearch(){
   state.inst = NODES[hit].inst;
   $('fBranch').value = state.inst;
   state.collapsed.clear();
-  initTargetList();
   syncTargetInput();
   render();
 }
@@ -899,7 +888,6 @@ function openDrawer(key, type){
       state.inst = n.inst;
       state.collapsed.clear();
       $('fBranch').value = state.inst;
-      initTargetList();
       syncTargetInput();
       render();
       closeDrawer();
@@ -956,7 +944,6 @@ $('fBranch').addEventListener('change', e => {
   state.inst = e.target.value;
   state.target = '';
   state.collapsed.clear();
-  initTargetList();
   syncTargetInput();
   render();
 });
@@ -990,7 +977,7 @@ $('btnReset').onclick = () => {
   $('fDate').value = '2026-10-13';
   $('fQuery').value = '';
   $('abnormalOnly').checked = false;
-  initBranchSelect(); initTargetList(); syncTargetInput();
+  initBranchSelect(); syncTargetInput();
   render();
   toast('已重置筛选条件');
 };
@@ -1008,7 +995,6 @@ function toast(msg){
    启动
    ========================================================= */
 initBranchSelect();
-initTargetList();
 syncTargetInput();
 render();
 </script>
