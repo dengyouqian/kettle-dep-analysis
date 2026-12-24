@@ -609,7 +609,7 @@ function buildRows(){
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
-    const step = (state.direction === 'both' && dir === 'down') ? -1 : 1;
+    const step = dir === 'down' ? -1 : 1;
     const rawKids = dir === 'down' ? (DOWN[key] || []) : n.deps;
     const kids = sortKeys(rawKids.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
     const dirKey = key + '|' + dir;
@@ -746,9 +746,8 @@ function renderTable(rows, basis){
       : '<span class="twisty placeholder"></span>';
     const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
     const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
-    const dirTag = (state.direction === 'both' && r.depth !== 0)
-      ? (r.depth < 0 ? '<span class="tag down">下游</span>' : '<span class="tag up">上游</span>')
-      : '';
+    const dirTag = r.depth === 0 ? ''
+      : (r.dir === 'down' ? '<span class="tag down">下游</span>' : '<span class="tag up">上游</span>');
     return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + '" data-key="' + r.key + '" data-type="job">'
       + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
         + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
