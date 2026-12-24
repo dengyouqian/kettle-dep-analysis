@@ -55,6 +55,13 @@
   .chip{font-size:11.5px;color:#e6eeff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);border-radius:999px;padding:4px 11px;white-space:nowrap}
   .chip b{color:#fff;font-weight:600;font-family:var(--mono);font-size:11px}
   .chip.demo{background:rgba(255,196,84,.18);border-color:rgba(255,196,84,.42);color:#ffe2ae;font-weight:600}
+  .hdr-divider{width:1px;height:18px;background:rgba(255,255,255,.22);margin:0 2px}
+  .hdr-status{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#d9ecff;background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.38);padding:4px 10px;border-radius:999px;white-space:nowrap}
+  .hdr-status i{width:6px;height:6px;border-radius:50%;background:#34d399;animation:pulse 2.2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)}70%{box-shadow:0 0 0 6px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+  .hdr-icon{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);color:#eaf3ff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s;padding:0}
+  .hdr-icon:hover{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.42)}
+  .hdr-icon svg{width:15px;height:15px}
 
   main{max-width:1600px;margin:0 auto;padding:0 26px 40px}
 
@@ -249,13 +256,20 @@
       </div>
       <div>
         <h1>Kettle 作业依赖链执行分析</h1>
-        <p>T+1 跑批 · OceanBase Oracle 模式 · 依赖链上下游作业执行情况</p>
       </div>
     </div>
     <div class="header-meta">
       <span class="chip">数据日期 SJRQ <b id="dataDateChip">2026-10-12</b></span>
       <span class="chip">跑批日期 <b id="runDateChip">2026-10-13</b></span>
       <span class="chip demo">演示数据</span>
+      <span class="hdr-divider"></span>
+      <span class="hdr-status"><i></i>数据已同步</span>
+      <button class="hdr-icon" id="hdrRefresh" title="刷新数据" aria-label="刷新数据">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <button class="hdr-icon" id="hdrFull" title="全屏显示" aria-label="全屏显示">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3"/><path d="M16 3h3a2 2 0 012 2v3"/><path d="M8 21H5a2 2 0 01-2-2v-3"/><path d="M16 21h3a2 2 0 002-2v-3"/></svg>
+      </button>
     </div>
   </div>
 </header>
@@ -1004,6 +1018,17 @@ $('btnToggleGantt').onclick = () => { state.ganttOpen = !state.ganttOpen; render
 $('btnRefresh').onclick = () => {
   render();
   toast('已刷新（演示数据）');
+};
+$('hdrRefresh').onclick = () => {
+  render();
+  toast('已刷新（演示数据）');
+};
+$('hdrFull').onclick = () => {
+  if (document.fullscreenElement){
+    if (document.exitFullscreen) document.exitFullscreen();
+  } else if (document.documentElement.requestFullscreen){
+    document.documentElement.requestFullscreen();
+  }
 };
 $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
