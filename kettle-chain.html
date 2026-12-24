@@ -287,15 +287,7 @@
       <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
     </div>
     <div class="field">
-      <label>显示层级</label>
-      <select id="fDepth">
-        <option value="0">全部层级</option>
-        <option value="2">2 层内</option>
-        <option value="3">3 层内</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>排序</label>
+      <label>排序方式</label>
       <select id="fSort">
         <option value="default">默认顺序</option>
         <option value="start">开始时间</option>
@@ -308,7 +300,6 @@
       <button type="button" data-dir="down">仅下游</button>
     </div>
     <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
-    <label class="switch"><input type="checkbox" id="showMoia" checked/>显示 Moia</label>
     <button class="btn" id="btnExpand">全部展开</button>
     <button class="btn" id="btnCollapse">全部折叠</button>
     <button class="btn" id="btnExport">导出</button>
@@ -540,7 +531,7 @@ function durColorFor(durMin, maxDurMin){
 /* =========================================================
    状态
    ========================================================= */
-const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set(), showMoia:true, depth:0, sort:'default' };
+const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set(), sort:'default' };
 const $ = id => document.getElementById(id);
 
 /* =========================================================
@@ -600,16 +591,15 @@ function buildRows(){
   const seen = new Set();
   function walk(key, depth, dir){
     if (seen.has(key)) return;
-    if (state.depth && Math.abs(depth) > state.depth) return;
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
     const step = (state.direction === 'both' && dir === 'down') ? -1 : 1;
     const kids = dir === 'down' ? (DOWN[key] || []) : n.deps;
     const collapsed = state.collapsed.has(key);
-    const hasKids = kids.length > 0 && (!state.depth || Math.abs(depth) + 1 <= state.depth);
+    const hasKids = kids.length > 0;
     rows.push({type:'job', key, n, depth, dir, hasKids, collapsed});
-    if (state.showMoia) n.moia.forEach(m => {
+    n.moia.forEach(m => {
       const mKey = key + '::' + m.flow;
       if (keep && state.query.trim()){
         const q = state.query.trim().toLowerCase();
@@ -1047,21 +1037,17 @@ $('hdrFull').onclick = () => {
 };
 $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
-  state.direction = 'both'; state.showMoia = true; state.depth = 0; state.sort = 'default';
+  state.direction = 'both'; state.sort = 'default';
   state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
   $('fDate').value = '2026-10-13';
   $('abnormalOnly').checked = false;
-  $('showMoia').checked = true;
-  $('fDepth').value = '0';
   $('fSort').value = 'default';
   initBranchSelect(); syncTargetInput();
   syncDirSwitch();
   render();
   toast('已恢复全量视图');
 };
-$('fDepth').onchange = e => { state.depth = Number(e.target.value); render(); };
 $('fSort').onchange = e => { state.sort = e.target.value; render(); };
-$('showMoia').onchange = e => { state.showMoia = e.target.checked; render(); };
 $('btnExport').onclick = exportChainCsv;
 
 function csvCell(v){
