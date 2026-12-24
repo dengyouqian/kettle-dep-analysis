@@ -66,9 +66,7 @@
   main{max-width:1600px;margin:0 auto;padding:0 22px 26px}
 
   /* ---------- filters ---------- */
-  .filters{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;box-shadow:var(--shadow)}
-  .filters-left{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
-  .filters-right{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:auto;padding-bottom:1px}
+  .filters{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;box-shadow:var(--shadow)}
   .field{display:flex;flex-direction:column;gap:5px;min-width:118px}
   .field.grow{flex:1 1 210px;min-width:190px}
   .field.code-field{flex:0 0 176px;width:176px;min-width:176px}
@@ -232,9 +230,7 @@
     main,.header-inner{padding-left:14px;padding-right:14px}
     .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
     .header-meta{margin-left:0}
-    .filters{padding:12px}
-    .filters-left,.filters-right{width:100%}
-    .filters-right{margin-left:0}
+    .filters{padding:10px;gap:8px}
     .field.code-field{flex:1 1 140px;width:auto;min-width:140px}
     .legend-card{gap:16px}
   }
@@ -278,35 +274,31 @@
 
 <main>
   <section class="filters">
-    <div class="filters-left">
-      <div class="field">
-        <label>跑批日期</label>
-        <input type="date" id="fDate" value="2026-10-13"/>
-      </div>
-      <div class="field">
-        <label>选择实例</label>
-        <select id="fBranch"></select>
-      </div>
-      <div class="field code-field">
-        <label>作业检索</label>
-        <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
-      </div>
+    <div class="field">
+      <label>跑批日期</label>
+      <input type="date" id="fDate" value="2026-10-13"/>
     </div>
-    <div class="filters-right">
-      <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
-        <button type="button" data-dir="both" class="active">上下游</button>
-        <button type="button" data-dir="up">仅上游</button>
-        <button type="button" data-dir="down">仅下游</button>
-      </div>
-      <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
-      <button class="btn" id="btnExpand">全部展开</button>
-      <button class="btn" id="btnCollapse">全部折叠</button>
-      <button class="btn" id="btnReset">重置</button>
-      <button class="btn primary" id="btnRefresh">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
-        刷新
-      </button>
+    <div class="field">
+      <label>选择实例</label>
+      <select id="fBranch"></select>
     </div>
+    <div class="field code-field">
+      <label>作业检索</label>
+      <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
+    </div>
+    <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
+      <button type="button" data-dir="both" class="active">上下游</button>
+      <button type="button" data-dir="up">仅上游</button>
+      <button type="button" data-dir="down">仅下游</button>
+    </div>
+    <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
+    <button class="btn" id="btnExpand">全部展开</button>
+    <button class="btn" id="btnCollapse">全部折叠</button>
+    <button class="btn" id="btnReset">查看全部</button>
+    <button class="btn primary" id="btnRefresh">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
+      刷新
+    </button>
   </section>
 
   <section class="kpis" id="kpis"></section>
