@@ -36,18 +36,25 @@
   .muted-dash{color:#a4adbd;font-family:var(--mono)}
 
   /* ---------- header ---------- */
-  .app-header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-  .app-header::before{content:"";display:block;height:3px;background:linear-gradient(90deg,#132a6b,#1d4ed8 45%,#0f766e)}
+  .app-header{
+    position:sticky;top:0;z-index:30;
+    background:
+      radial-gradient(680px 170px at 82% -30%, rgba(56,189,248,.34), rgba(56,189,248,0) 70%),
+      radial-gradient(520px 180px at 14% 130%, rgba(20,184,166,.30), rgba(20,184,166,0) 72%),
+      linear-gradient(115deg,#0a1c46 0%,#16357f 40%,#1d4ed8 72%,#0f766e 100%);
+    border-bottom:1px solid rgba(255,255,255,.14);
+    box-shadow:0 10px 30px rgba(10,28,70,.24);
+  }
   .header-inner{max-width:1600px;margin:0 auto;padding:13px 26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
   .brand{display:flex;align-items:center;gap:12px;min-width:320px}
-  .brand-icon{width:38px;height:38px;border-radius:10px;background:linear-gradient(145deg,#1e3a8a,#2563eb 70%,#0f766e);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(30,58,138,.28)}
+  .brand-icon{width:38px;height:38px;border-radius:10px;background:linear-gradient(145deg,rgba(255,255,255,.24),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.30);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
   .brand-icon svg{width:20px;height:20px}
-  .brand h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.3px}
-  .brand p{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
+  .brand h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.3px;color:#fff}
+  .brand p{margin:2px 0 0;font-size:11.5px;color:rgba(219,232,255,.76)}
   .header-meta{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .chip{font-size:11.5px;color:#4a5568;background:#f5f8fc;border:1px solid var(--line);border-radius:999px;padding:4px 11px;white-space:nowrap}
-  .chip b{color:#17233b;font-weight:600;font-family:var(--mono);font-size:11px}
-  .chip.demo{background:#fff7e8;border-color:#f5dfb8;color:#9a6516;font-weight:600}
+  .chip{font-size:11.5px;color:#e6eeff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .chip b{color:#fff;font-weight:600;font-family:var(--mono);font-size:11px}
+  .chip.demo{background:rgba(255,196,84,.18);border-color:rgba(255,196,84,.42);color:#ffe2ae;font-weight:600}
 
   main{max-width:1600px;margin:0 auto;padding:0 26px 40px}
 
