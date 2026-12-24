@@ -553,36 +553,43 @@ const $ = id => document.getElementById(id);
    ========================================================= */
 function hasConsumer(k){ return (DOWN[k] || []).length > 0; }
 
-function chainEnds(){
-  return Object.keys(NODES)
-    .filter(k => !hasConsumer(k) && (state.inst === 'ALL' || NODES[k].inst === state.inst))
-    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || T(NODES[a].start) - T(NODES[b].start));
-}
-
-function containsInTree(root, target){
-  const seen = new Set();
-  const stack = [root];
+function ancestorsClosure(target){
+  const set = new Set([target]);
+  const stack = [target];
   while (stack.length){
     const k = stack.pop();
-    if (k === target) return true;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    NODES[k].deps.forEach(d => stack.push(d));
+    NODES[k].deps.forEach(d => { if (!set.has(d)){ set.add(d); stack.push(d); } });
   }
-  return false;
+  return set;
 }
 
-/* 下游方向：以当前作业为根，沿“谁依赖我”的方向逐级展开 */
-function getRootKeys(){
-  if (state.direction === 'down'){
-    return state.target ? [state.target] : [];
+function descendantsClosure(target){
+  const set = new Set([target]);
+  const stack = [target];
+  while (stack.length){
+    const k = stack.pop();
+    (DOWN[k] || []).forEach(d => { if (!set.has(d)){ set.add(d); stack.push(d); } });
   }
-  if (state.direction === 'up'){
-    return state.target ? [state.target] : chainEnds();
-  }
-  if (!state.target) return chainEnds();
-  const hit = chainEnds().filter(k => containsInTree(k, state.target));
-  return hit.length ? hit : [state.target];
+  return set;
+}
+
+/* 各模式的作用范围：down = 下游闭包，up = 上游闭包，both = 两者并集；null 表示全量 */
+function scopeSet(){
+  if (state.direction === 'down') return state.target ? descendantsClosure(state.target) : new Set();
+  if (state.direction === 'up') return state.target ? ancestorsClosure(state.target) : null;
+  if (!state.target) return null;
+  const set = ancestorsClosure(state.target);
+  descendantsClosure(state.target).forEach(k => set.add(k));
+  return set;
+}
+
+/* 根节点 = 作用范围内没有下游消费方的作业，保证“下游在上、前置在下” */
+function getRootKeys(scope){
+  const inScope = k => !scope || scope.has(k);
+  const inInst = k => state.inst === 'ALL' || NODES[k].inst === state.inst;
+  return Object.keys(NODES)
+    .filter(k => inScope(k) && inInst(k) && !(DOWN[k] || []).some(d => inScope(d) && inInst(d)))
+    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || T(NODES[a].start) - T(NODES[b].start));
 }
 
 function buildKeepSet(){
@@ -627,7 +634,9 @@ function sortKeys(keys){
 }
 
 function buildRows(){
-  const roots = sortKeys(getRootKeys());
+  const scope = scopeSet();
+  const inScope = k => !scope || scope.has(k);
+  const roots = sortKeys(getRootKeys(scope));
   const keep = buildKeepSet();
   const rows = [];
   const seen = new Set();
@@ -636,8 +645,7 @@ function buildRows(){
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
-    const source = state.direction === 'down' ? (DOWN[key] || []) : n.deps;
-    const kids = sortKeys(source.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
+    const kids = sortKeys(n.deps.filter(k => inScope(k) && (!keep || keep.has(k)) && !seen.has(k)));
     const dirKey = key + '|' + depth;
     const collapsed = state.collapsed.has(dirKey);
     rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
