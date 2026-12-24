@@ -471,36 +471,43 @@ const MOIA_MAP = {};
 Object.entries(NODES).forEach(([k,n]) => n.moia.forEach(m => { MOIA_MAP[k+'::'+m.flow] = Object.assign({inst:n.inst, parent:k}, m); }));
 
 /* =========================================================
-   色阶：时间（30min/档，绿→黄→红） / 时长（10min/档，青→蓝→紫）
+   色阶：开始 / 完成时间与执行时长共用
+   深绿 → 浅绿 → 黄 → 橙 → 浅红 → 深红（越晚 / 越长越红）
    ========================================================= */
-function timeColorAt(t){
+const SCALE_STOPS = ['#166534','#4ade80','#facc15','#f97316','#f87171','#b91c1c'];
+function hexToRgb(hex){
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function rgbToHex(r, g, b){
+  return '#' + [r, g, b].map(x => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
+}
+function mixHex(a, b, t){
+  const A = hexToRgb(a), B = hexToRgb(b);
+  return rgbToHex(A[0] + (B[0]-A[0])*t, A[1] + (B[1]-A[1])*t, A[2] + (B[2]-A[2])*t);
+}
+function scaleAt(t){
   t = Math.max(0, Math.min(1, t));
-  const hue = t < 0.5 ? 145 - 100*(t/0.5) : 45 - 45*((t-0.5)/0.5);
+  const x = t * (SCALE_STOPS.length - 1);
+  const i = Math.min(SCALE_STOPS.length - 2, Math.floor(x));
+  const base = mixHex(SCALE_STOPS[i], SCALE_STOPS[i+1], x - i);
   return {
-    bg: 'hsl(' + hue + ',72%,94%)',
-    fg: 'hsl(' + hue + ',62%,27%)',
-    solid: 'hsl(' + hue + ',68%,46%)'
+    solid: base,
+    bg: mixHex(base, '#ffffff', .9),
+    fg: mixHex(base, '#0b1220', .45),
+    from: mixHex(base, '#ffffff', .3),
+    to: base
   };
 }
 function timeColorFor(offsetMin, maxOffsetMin){
   const steps = Math.max(1, Math.ceil(maxOffsetMin/30));
   const step = Math.max(0, Math.min(steps, Math.floor(offsetMin/30)));
-  return timeColorAt(step/steps);
-}
-function durColorAt(t){
-  t = Math.max(0, Math.min(1, t));
-  const hue = 196 + 104*t;
-  return {
-    bg: 'hsl(' + hue + ',70%,95%)',
-    fg: 'hsl(' + hue + ',55%,32%)',
-    from: 'hsl(' + hue + ',76%,63%)',
-    to: 'hsl(' + hue + ',66%,45%)'
-  };
+  return scaleAt(step/steps);
 }
 function durColorFor(durMin, maxDurMin){
   const steps = Math.max(1, Math.ceil(maxDurMin/10));
   const step = Math.max(0, Math.min(steps, Math.floor(durMin/10)));
-  return durColorAt(step/steps);
+  return scaleAt(step/steps);
 }
 
 /* =========================================================
@@ -695,23 +702,22 @@ function renderKPIs(roots, rows){
 }
 
 function renderLegend(basis){
-  const timeStops = [0,.25,.5,.75,1].map(t => timeColorAt(t).solid).join(',');
-  const durStops = [0,.33,.66,1].map(t => durColorAt(t).to).join(',');
+  const stops = SCALE_STOPS.join(',');
   const startClock = basis ? clockFromMs(basis.t0) : '—';
   const endClock = basis ? clockFromMs(basis.t1) : '—';
   const maxDurLabel = basis ? (Math.ceil(basis.maxDur/10)*10 || 10) + 'm' : '—';
   $('legend').innerHTML =
     '<div class="legend-item">'
       + '<span class="legend-title">开始 / 完成时间</span>'
-      + '<div class="ramp" style="background:linear-gradient(90deg,' + timeStops + ')"></div>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + stops + ')"></div>'
       + '<div class="ramp-labels"><span>早 ' + startClock + '</span><span>晚 ' + endClock + '</span></div>'
     + '</div>'
     + '<div class="legend-item">'
       + '<span class="legend-title">执行时长</span>'
-      + '<div class="ramp" style="background:linear-gradient(90deg,' + durStops + ')"></div>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + stops + ')"></div>'
       + '<div class="ramp-labels"><span>≤10m</span><span>≥' + maxDurLabel + '</span></div>'
     + '</div>'
-    + '<span class="legend-note">时间以链路最早开始时间为基准，每 30 分钟一档（绿 → 黄 → 红）；时长每 10 分钟一档（浅青 → 深紫），越长颜色越深。</span>';
+    + '<span class="legend-note">时间以链路最早开始时间为基准每 30 分钟一档，时长每 10 分钟一档；两者共用同一色阶：深绿 → 浅绿 → 黄 → 橙 → 浅红 → 深红，越晚 / 越长颜色越红。</span>';
 }
 
 function renderTable(rows, basis){
