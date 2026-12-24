@@ -681,7 +681,7 @@ function renderKPIs(roots, rows){
   const data = [
     {label:'Kettle 作业', value:jobs.length, foot:chainCount + ' 条链路 · 最深 L' + maxDepth, accent:'#1d4ed8'},
     {label:'异常作业', value:abn, foot:abn ? '存在失败 / 未完成作业' : '全部成功', accent:abn ? '#dc2626' : '#16a34a'},
-    {label:'Moia 前置依赖', value:moias.length, foot:'仅作前置依赖，不参与链路分层', accent:'#7c3aed'},
+    {label:'前置 Moia 依赖', value:moias.length, foot:'仅作前置依赖，不参与链路分层', accent:'#7c3aed'},
     {label:'Moia 未就绪', value:moiaBad, foot:moiaBad ? '前置未产出，需关注' : '全部就绪', accent:moiaBad ? '#d97706' : '#0f766e'},
     {label:'链路总跨度', value:span, foot:basis ? clockFromMs(basis.t0) + ' → ' + clockFromMs(basis.t1) : '—', accent:'#0f766e'}
   ];
@@ -852,7 +852,7 @@ function openDrawer(key, type){
     const m = MOIA_MAP[key];
     if (!m) return;
     $('drawerTitle').textContent = m.flow;
-    $('drawerSub').textContent = 'Moia 前置依赖 · 实例 ' + m.inst + ' ' + (BRANCH_MAP[m.inst] || '');
+    $('drawerSub').textContent = '前置 Moia 依赖 · 实例 ' + m.inst + ' ' + (BRANCH_MAP[m.inst] || '');
     body.innerHTML =
       '<div class="d-section"><div class="d-title">执行情况</div><dl class="d-grid">'
       + '<dt>依赖状态</dt><dd>' + moiaStatusPill(m.status) + '</dd>'
@@ -890,11 +890,11 @@ function openDrawer(key, type){
             + '<span class="st">' + st + ' · ' + (d.start ? fmtClock(d.start) : '—') + '</span></div>';
         }).join('') : '<div class="d-empty">无 Kettle 依赖（链路起点）</div>')
       + '</div>'
-      + '<div class="d-section"><div class="d-title">Moia 前置依赖（' + n.moia.length + '）</div>'
+      + '<div class="d-section"><div class="d-title">前置 Moia 依赖（' + n.moia.length + '）</div>'
       + (n.moia.length ? n.moia.map(m => {
           return '<div class="d-dep" data-moia="' + key + '::' + m.flow + '"><span class="code" style="color:#6d3fc0">' + m.flow + '</span>'
             + '<span class="st">' + ((MOIA_STATUS[String(m.status)] || {label:'未知'}).label) + '</span></div>';
-        }).join('') : '<div class="d-empty">无 Moia 前置依赖</div>')
+        }).join('') : '<div class="d-empty">无前置 Moia 依赖</div>')
       + '</div>';
     foot.hidden = false;
     foot.innerHTML = '<button class="btn primary" id="btnAsBase">以该作业为基准查看依赖链</button>';
