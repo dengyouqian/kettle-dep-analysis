@@ -247,8 +247,9 @@
       <select id="fBranch"></select>
     </div>
     <div class="field grow">
-      <label>目标作业（基准，默认依赖链顶端）</label>
-      <select id="fTarget"></select>
+      <label>作业检索</label>
+      <input type="text" id="fTarget" list="targetList" placeholder="流程代码 / 任务代码" autocomplete="off"/>
+      <datalist id="targetList"></datalist>
     </div>
     <div class="field grow">
       <label>作业 / 任务代码搜索</label>
@@ -796,19 +797,44 @@ function initBranchSelect(){
     + BRANCHES.map(([code,name]) => '<option value="' + code + '">' + code + ' ' + name + '</option>').join('');
   sel.value = state.inst;
 }
-function initTargetSelect(){
-  const sel = $('fTarget');
+function initTargetList(){
   const keys = Object.keys(NODES)
     .filter(k => state.inst === 'ALL' || NODES[k].inst === state.inst)
     .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || NODES[a].flow.localeCompare(NODES[b].flow));
-  const opts = ['<option value="">依赖链顶端（全部）</option>'];
-  keys.forEach(k => {
+  $('targetList').innerHTML = keys.map(k => {
     const n = NODES[k];
-    opts.push('<option value="' + k + '">' + n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · ' + n.flow + '</option>');
-  });
-  sel.innerHTML = opts.join('');
+    return '<option value="' + n.flow + '">' + n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · 任务 ' + n.task + '</option>';
+  }).join('');
   if (state.target && !NODES[state.target]) state.target = '';
-  sel.value = state.target;
+}
+function syncTargetInput(){
+  $('fTarget').value = state.target ? NODES[state.target].flow : '';
+}
+function applyTargetSearch(){
+  const raw = $('fTarget').value.trim();
+  if (!raw){
+    if (state.target){ state.target = ''; state.collapsed.clear(); render(); }
+    return;
+  }
+  const q = raw.toLowerCase();
+  const keys = Object.keys(NODES);
+  const scoped = state.inst === 'ALL' ? keys : keys.filter(k => NODES[k].inst === state.inst);
+  const pick = list => list.find(k => NODES[k].flow.toLowerCase() === q)
+    || list.find(k => NODES[k].task === raw);
+  let hit = pick(scoped) || pick(keys);
+  if (!hit){
+    const partial = keys.filter(k => NODES[k].flow.toLowerCase().indexOf(q) >= 0 || NODES[k].task.indexOf(raw) >= 0);
+    if (partial.length === 1) hit = partial[0];
+    else if (partial.length > 1){ toast('匹配到多个作业，请输入完整流程代码'); return; }
+  }
+  if (!hit){ toast('未找到匹配的作业代码'); return; }
+  state.target = hit;
+  state.inst = NODES[hit].inst;
+  $('fBranch').value = state.inst;
+  state.collapsed.clear();
+  initTargetList();
+  syncTargetInput();
+  render();
 }
 
 /* =========================================================
@@ -873,7 +899,8 @@ function openDrawer(key, type){
       state.inst = n.inst;
       state.collapsed.clear();
       $('fBranch').value = state.inst;
-      initTargetSelect();
+      initTargetList();
+      syncTargetInput();
       render();
       closeDrawer();
     };
@@ -929,14 +956,20 @@ $('fBranch').addEventListener('change', e => {
   state.inst = e.target.value;
   state.target = '';
   state.collapsed.clear();
-  initTargetSelect();
+  initTargetList();
+  syncTargetInput();
   render();
 });
-$('fTarget').addEventListener('change', e => {
-  state.target = e.target.value;
-  if (state.target){ state.inst = NODES[state.target].inst; $('fBranch').value = state.inst; initTargetSelect(); }
-  state.collapsed.clear();
-  render();
+$('fTarget').addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); applyTargetSearch(); }
+});
+$('fTarget').addEventListener('change', applyTargetSearch);
+$('fTarget').addEventListener('input', e => {
+  if (!e.target.value.trim() && state.target){
+    state.target = '';
+    state.collapsed.clear();
+    render();
+  }
 });
 $('fQuery').addEventListener('input', e => { state.query = e.target.value; render(); });
 $('abnormalOnly').addEventListener('change', e => { state.abnormal = e.target.checked; render(); });
@@ -957,7 +990,7 @@ $('btnReset').onclick = () => {
   $('fDate').value = '2026-10-13';
   $('fQuery').value = '';
   $('abnormalOnly').checked = false;
-  initBranchSelect(); initTargetSelect();
+  initBranchSelect(); initTargetList(); syncTargetInput();
   render();
   toast('已重置筛选条件');
 };
@@ -975,7 +1008,8 @@ function toast(msg){
    启动
    ========================================================= */
 initBranchSelect();
-initTargetSelect();
+initTargetList();
+syncTargetInput();
 render();
 </script>
 </body>
