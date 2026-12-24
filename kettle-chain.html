@@ -286,14 +286,32 @@
       <label>作业检索</label>
       <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
     </div>
+    <div class="field">
+      <label>显示层级</label>
+      <select id="fDepth">
+        <option value="0">全部层级</option>
+        <option value="2">2 层内</option>
+        <option value="3">3 层内</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>排序</label>
+      <select id="fSort">
+        <option value="default">默认顺序</option>
+        <option value="start">开始时间</option>
+        <option value="dur">执行时长</option>
+      </select>
+    </div>
     <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
       <button type="button" data-dir="both" class="active">上下游</button>
       <button type="button" data-dir="up">仅上游</button>
       <button type="button" data-dir="down">仅下游</button>
     </div>
     <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
+    <label class="switch"><input type="checkbox" id="showMoia" checked/>显示 Moia</label>
     <button class="btn" id="btnExpand">全部展开</button>
     <button class="btn" id="btnCollapse">全部折叠</button>
+    <button class="btn" id="btnExport">导出</button>
     <button class="btn" id="btnReset">查看全部</button>
     <button class="btn primary" id="btnRefresh">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
@@ -522,7 +540,7 @@ function durColorFor(durMin, maxDurMin){
 /* =========================================================
    状态
    ========================================================= */
-const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set() };
+const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set(), showMoia:true, depth:0, sort:'default' };
 const $ = id => document.getElementById(id);
 
 /* =========================================================
@@ -564,21 +582,34 @@ function buildKeepSet(){
   return keep;
 }
 
+function sortKeys(keys){
+  const arr = keys.slice();
+  if (state.sort === 'start'){
+    arr.sort((a,b) => (T(NODES[a].start) || 0) - (T(NODES[b].start) || 0));
+  } else if (state.sort === 'dur'){
+    const dur = k => NODES[k].start && NODES[k].end ? T(NODES[k].end) - T(NODES[k].start) : -1;
+    arr.sort((a,b) => dur(b) - dur(a));
+  }
+  return arr;
+}
+
 function buildRows(){
-  const roots = getRootKeys();
+  const roots = sortKeys(getRootKeys());
   const keep = buildKeepSet();
   const rows = [];
   const seen = new Set();
   function walk(key, depth, dir){
     if (seen.has(key)) return;
+    if (state.depth && Math.abs(depth) > state.depth) return;
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
     const step = (state.direction === 'both' && dir === 'down') ? -1 : 1;
     const kids = dir === 'down' ? (DOWN[key] || []) : n.deps;
     const collapsed = state.collapsed.has(key);
-    rows.push({type:'job', key, n, depth, dir, hasKids:kids.length > 0, collapsed});
-    n.moia.forEach(m => {
+    const hasKids = kids.length > 0 && (!state.depth || Math.abs(depth) + 1 <= state.depth);
+    rows.push({type:'job', key, n, depth, dir, hasKids, collapsed});
+    if (state.showMoia) n.moia.forEach(m => {
       const mKey = key + '::' + m.flow;
       if (keep && state.query.trim()){
         const q = state.query.trim().toLowerCase();
@@ -588,7 +619,7 @@ function buildRows(){
       }
       rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + step});
     });
-    if (!collapsed) kids.forEach(k => walk(k, depth + step, dir));
+    if (!collapsed) sortKeys(kids).forEach(k => walk(k, depth + step, dir));
   }
   if (state.direction === 'both'){
     roots.forEach(k => {
@@ -1016,15 +1047,53 @@ $('hdrFull').onclick = () => {
 };
 $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
-  state.direction = 'both';
+  state.direction = 'both'; state.showMoia = true; state.depth = 0; state.sort = 'default';
   state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
   $('fDate').value = '2026-10-13';
   $('abnormalOnly').checked = false;
+  $('showMoia').checked = true;
+  $('fDepth').value = '0';
+  $('fSort').value = 'default';
   initBranchSelect(); syncTargetInput();
   syncDirSwitch();
   render();
-  toast('已重置筛选条件');
+  toast('已恢复全量视图');
 };
+$('fDepth').onchange = e => { state.depth = Number(e.target.value); render(); };
+$('fSort').onchange = e => { state.sort = e.target.value; render(); };
+$('showMoia').onchange = e => { state.showMoia = e.target.checked; render(); };
+$('btnExport').onclick = exportChainCsv;
+
+function csvCell(v){
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s;
+}
+function exportChainCsv(){
+  const {rows} = buildRows();
+  if (!rows.length){ toast('当前没有可导出的作业'); return; }
+  const head = ['实例代码','分行','流程代码','任务代码','所属层级','处理状态','开始时间','完成时间','执行时长'];
+  const lines = [head.join(',')];
+  rows.forEach(r => {
+    const n = r.n;
+    const map = r.type === 'moia' ? MOIA_STATUS : STATUS;
+    const st = (map[String(n.status)] || {}).label || '';
+    const dur = n.start && n.end ? fmtDur((T(n.end) - T(n.start))/1000) : '';
+    lines.push([
+      n.inst, BRANCH_MAP[n.inst] || '', n.flow, r.type === 'moia' ? '' : n.task,
+      r.type === 'moia' ? '前置' : r.depth, st, n.start || '', n.end || '', dur
+    ].map(csvCell).join(','));
+  });
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kettle-chain-' + state.date + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已导出 ' + rows.length + ' 行');
+}
 
 let toastTimer = null;
 function toast(msg){
