@@ -572,22 +572,10 @@ function containsInTree(root, target){
   return false;
 }
 
-/* 下游方向：从目标作业出发，找到最末端的消费作业作为树的根 */
-function terminalConsumers(target){
-  const reach = new Set();
-  const stack = [target];
-  while (stack.length){
-    const k = stack.pop();
-    (DOWN[k] || []).forEach(d => { if (!reach.has(d)){ reach.add(d); stack.push(d); } });
-  }
-  const list = Array.from(reach);
-  const ends = list.filter(k => !hasConsumer(k));
-  return ends.length ? ends : list;
-}
-
+/* 下游方向：以当前作业为根，沿“谁依赖我”的方向逐级展开 */
 function getRootKeys(){
   if (state.direction === 'down'){
-    return state.target ? terminalConsumers(state.target) : [];
+    return state.target ? [state.target] : [];
   }
   if (state.direction === 'up'){
     return state.target ? [state.target] : chainEnds();
@@ -648,7 +636,8 @@ function buildRows(){
     if (keep && !keep.has(key)) return;
     seen.add(key);
     const n = NODES[key];
-    const kids = sortKeys(n.deps.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
+    const source = state.direction === 'down' ? (DOWN[key] || []) : n.deps;
+    const kids = sortKeys(source.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
     const dirKey = key + '|' + depth;
     const collapsed = state.collapsed.has(dirKey);
     rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
@@ -869,10 +858,6 @@ function render(){
   applyDateToNodes(state.date);
   if (state.direction === 'down' && !state.target){
     showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码，确定基准作业后再查看其下游依赖。');
-    return;
-  }
-  if (state.direction === 'down' && state.target && !(DOWN[state.target] || []).length){
-    showEmpty('该作业没有下游作业', '当前作业没有被其他 Kettle 作业依赖，可切换到“仅上游”或“上下游”查看其前置链路。');
     return;
   }
   const {roots, rows} = buildRows();
