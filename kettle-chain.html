@@ -251,10 +251,6 @@
       <label>作业检索</label>
       <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
     </div>
-    <div class="field grow">
-      <label>作业 / 任务代码搜索</label>
-      <input type="text" id="fQuery" placeholder="如 J9235 / DLK_SL / 11118513"/>
-    </div>
     <button class="btn" id="btnReset">重置</button>
     <button class="btn primary" id="btnRefresh">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
@@ -958,7 +954,6 @@ $('fTarget').addEventListener('input', e => {
     render();
   }
 });
-$('fQuery').addEventListener('input', e => { state.query = e.target.value; render(); });
 $('abnormalOnly').addEventListener('change', e => { state.abnormal = e.target.checked; render(); });
 
 $('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
@@ -975,7 +970,6 @@ $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
   state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
   $('fDate').value = '2026-10-13';
-  $('fQuery').value = '';
   $('abnormalOnly').checked = false;
   initBranchSelect(); syncTargetInput();
   render();
