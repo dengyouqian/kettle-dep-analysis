@@ -182,6 +182,7 @@
   .drawer-head{padding:16px 20px 14px;border-bottom:1px solid var(--line-soft);display:flex;align-items:flex-start;gap:10px}
   .drawer-head h3{margin:0;font-size:15px;font-family:var(--mono);letter-spacing:.3px;word-break:break-all}
   .drawer-head .sub{font-size:11px;color:var(--muted);margin-top:4px}
+  .drawer-head.compact{padding:8px 12px;border-bottom:none}
   .drawer-close{margin-left:auto;flex:none;width:28px;height:28px;border:none;background:#f3f6fb;border-radius:7px;color:#5b6779;font-size:15px;cursor:pointer;line-height:1}
   .drawer-close:hover{background:#e9eef7}
   .drawer-body{padding:16px 20px 24px;overflow:auto;flex:1}
@@ -332,8 +333,8 @@
 
 <div class="backdrop" id="backdrop"></div>
 <aside class="drawer" id="drawer" aria-hidden="true">
-  <div class="drawer-head">
-    <div>
+  <div class="drawer-head" id="drawerHead">
+    <div id="drawerHeadText">
       <h3 id="drawerTitle">—</h3>
       <div class="sub" id="drawerSub"></div>
     </div>
@@ -851,6 +852,8 @@ function openDrawer(key, type){
   if (type === 'moia'){
     const m = MOIA_MAP[key];
     if (!m) return;
+    $('drawerHeadText').hidden = false;
+    $('drawerHead').classList.remove('compact');
     $('drawerTitle').textContent = m.flow;
     $('drawerSub').textContent = '前置 Moia 依赖 · 实例 ' + m.inst + ' ' + (BRANCH_MAP[m.inst] || '');
     body.innerHTML =
@@ -866,12 +869,16 @@ function openDrawer(key, type){
   } else {
     const n = NODES[key];
     if (!n) return;
-    $('drawerTitle').textContent = n.flow;
-    $('drawerSub').textContent = '任务 ' + n.task;
+    $('drawerHeadText').hidden = true;
+    $('drawerHead').classList.add('compact');
+    $('drawerTitle').textContent = '';
+    $('drawerSub').textContent = '';
     const dur = n.start && n.end ? fmtDur((T(n.end) - T(n.start))/1000) : '—';
     body.innerHTML =
-      '<div class="d-section"><div class="d-title">作业实例</div><dl class="d-grid">'
+      '<div class="d-section"><dl class="d-grid">'
       + '<dt>实例代码</dt><dd class="mono">' + n.inst + (BRANCH_MAP[n.inst] ? '（' + BRANCH_MAP[n.inst] + '）' : '') + '</dd>'
+      + '<dt>流程代码</dt><dd class="mono">' + n.flow + '</dd>'
+      + '<dt>任务代码</dt><dd class="mono">' + n.task + '</dd>'
       + '<dt>处理状态</dt><dd>' + statusPill(n.status) + '</dd>'
       + '</dl></div>'
       + '<div class="d-section"><div class="d-title">时间</div><dl class="d-grid">'
