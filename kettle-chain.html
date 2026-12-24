@@ -258,6 +258,9 @@
       <label>作业检索</label>
       <input type="text" id="fTarget" placeholder="流程代码 / 任务代码" autocomplete="off"/>
     </div>
+    <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
+    <button class="btn" id="btnExpand">全部展开</button>
+    <button class="btn" id="btnCollapse">全部折叠</button>
     <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
       <button type="button" data-dir="both" class="active">上下游</button>
       <button type="button" data-dir="up">仅上游</button>
@@ -275,15 +278,6 @@
   <section class="legend-card" id="legend"></section>
 
   <section class="table-card">
-    <div class="table-toolbar">
-      <span class="toolbar-title">依赖链执行明细</span>
-      <span class="toolbar-sub" id="chainSummary"></span>
-      <div class="toolbar-actions">
-        <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
-        <button class="btn" id="btnExpand">全部展开</button>
-        <button class="btn" id="btnCollapse">全部折叠</button>
-      </div>
-    </div>
     <div class="table-scroll">
       <table id="tableEl">
         <colgroup>
@@ -501,7 +495,6 @@ function durColorFor(durMin, maxDurMin){
    状态
    ========================================================= */
 const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set() };
-const DIR_LABEL = { both:'上下游', up:'仅上游', down:'仅下游' };
 const $ = id => document.getElementById(id);
 
 /* =========================================================
@@ -750,20 +743,6 @@ $('gantt').addEventListener('click', e => {
 });
 
 function renderSummary(roots, rows){
-  const jobs = rows.filter(r => r.type === 'job');
-  const maxDepth = jobs.reduce((m,r) => Math.max(m, Math.abs(r.depth)), 0);
-  const chainCount = jobs.filter(r => r.depth === 0).length;
-  const base = state.target ? '目标作业 ' + NODES[state.target].flow : '依赖链顶端';
-  let scope;
-  if (state.target){
-    const n = NODES[state.target];
-    scope = n.inst + ' ' + BRANCH_MAP[n.inst] + ' · ' + base;
-  } else if (state.inst !== 'ALL'){
-    scope = state.inst + ' ' + BRANCH_MAP[state.inst] + ' · ' + base;
-  } else {
-    scope = '全部分行 · ' + base;
-  }
-  $('chainSummary').textContent = scope + ' · ' + DIR_LABEL[state.direction] + ' · ' + chainCount + ' 条链路 · ' + jobs.length + ' 个 Kettle 作业 · 最深 L' + maxDepth;
   $('runDateChip').textContent = state.date;
 }
 
@@ -776,7 +755,6 @@ function showEmpty(title, desc){
   $('kpis').innerHTML = '';
   $('legend').innerHTML = '';
   $('gantt').innerHTML = '';
-  $('chainSummary').textContent = '';
   $('ganttCard').hidden = true;
 }
 
