@@ -243,7 +243,7 @@
       <input type="date" id="fDate" value="2026-10-13"/>
     </div>
     <div class="field">
-      <label>实例代码（分行）</label>
+      <label>实例 / 分行</label>
       <select id="fBranch"></select>
     </div>
     <div class="field grow">
@@ -792,7 +792,7 @@ function render(){
    ========================================================= */
 function initBranchSelect(){
   const sel = $('fBranch');
-  sel.innerHTML = '<option value="ALL">全部分行</option>'
+  sel.innerHTML = '<option value="ALL">全行（' + BRANCHES.length + ' 个实例）</option>'
     + BRANCHES.map(([code,name]) => '<option value="' + code + '">' + code + ' ' + name + '</option>').join('');
   sel.value = state.inst;
 }
