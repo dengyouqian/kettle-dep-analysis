@@ -72,7 +72,7 @@
   .field.code-field{flex:0 0 auto;width:auto;min-width:0}
   .field label{font-size:11.5px;color:var(--muted);letter-spacing:.2px;white-space:nowrap}
   .field > input,.field > select{flex:0 0 92px;width:92px}
-  .field.code-field > input{flex:0 0 220px;width:220px}
+  .field.code-field > input{flex:0 0 152px;width:152px}
   .date-field{position:relative}
   .date-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:4px;flex:0 0 104px;width:104px;height:30px;padding:0 6px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;color:#1f2a3c;font-size:11.5px;font-family:var(--mono);cursor:pointer;transition:.15s;white-space:nowrap}
   .date-trigger:hover{border-color:#b9c8e2;background:#f7fafe}
@@ -1056,8 +1056,9 @@ $('fTarget').addEventListener('keydown', e => {
 });
 $('fTarget').addEventListener('change', applyTargetSearch);
 $('fTarget').addEventListener('input', e => {
-  if (!e.target.value.trim() && state.target){
+  if (!e.target.value.trim() && (state.target || state.inst !== 'ALL')){
     state.target = '';
+    state.inst = 'ALL';
     state.collapsed.clear();
     render();
   }
