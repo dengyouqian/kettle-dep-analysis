@@ -72,7 +72,7 @@
   .field.code-field{flex:0 0 auto;width:auto;min-width:0}
   .field label{font-size:11.5px;color:var(--muted);letter-spacing:.2px;white-space:nowrap}
   .field > input,.field > select{flex:0 0 92px;width:92px}
-  .field.inst-field > select{flex:0 0 156px;width:156px;padding-right:4px}
+  .field.code-field > input{flex:0 0 220px;width:220px}
   .date-field{position:relative}
   .date-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:4px;flex:0 0 104px;width:104px;height:30px;padding:0 6px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;color:#1f2a3c;font-size:11.5px;font-family:var(--mono);cursor:pointer;transition:.15s;white-space:nowrap}
   .date-trigger:hover{border-color:#b9c8e2;background:#f7fafe}
@@ -290,13 +290,9 @@
       </button>
       <input type="date" id="fDate" class="date-native" value="" tabindex="-1" aria-hidden="true"/>
     </div>
-    <div class="field inst-field">
-      <label>选择实例</label>
-      <select id="fBranch"></select>
-    </div>
     <div class="field code-field">
       <label>作业检索</label>
-      <input type="text" id="fTarget" placeholder="流程代码" autocomplete="off"/>
+      <input type="text" id="fTarget" placeholder="实例代码 / 流程代码" autocomplete="off"/>
     </div>
     <div class="field">
       <label>排序方式</label>
@@ -882,14 +878,8 @@ function render(){
 }
 
 /* =========================================================
-   下拉框初始化
+   检索联动
    ========================================================= */
-function initBranchSelect(){
-  const sel = $('fBranch');
-  sel.innerHTML = '<option value="ALL">所有分行</option>'
-    + BRANCHES.map(([code,name]) => '<option value="' + code + '">' + code + ' ' + name + '</option>').join('');
-  sel.value = state.inst;
-}
 function syncTargetInput(){
   $('fTarget').value = state.target ? NODES[state.target].flow : '';
 }
@@ -901,23 +891,29 @@ function syncDirSwitch(){
 function applyTargetSearch(){
   const raw = $('fTarget').value.trim();
   if (!raw){
-    if (state.target){ state.target = ''; state.collapsed.clear(); render(); }
+    if (state.target || state.inst !== 'ALL'){ state.target = ''; state.inst = 'ALL'; state.collapsed.clear(); render(); }
     return;
   }
   const q = raw.toLowerCase();
   const keys = Object.keys(NODES);
-  const scoped = state.inst === 'ALL' ? keys : keys.filter(k => NODES[k].inst === state.inst);
   const pick = list => list.find(k => NODES[k].flow.toLowerCase() === q);
-  let hit = pick(scoped) || pick(keys);
+  let hit = pick(keys);
   if (!hit){
     const partial = keys.filter(k => NODES[k].flow.toLowerCase().indexOf(q) >= 0);
     if (partial.length === 1) hit = partial[0];
     else if (partial.length > 1){ toast('匹配到多个作业，请输入完整流程代码'); return; }
   }
-  if (!hit){ toast('未找到匹配的流程代码'); return; }
+  if (!hit){
+    if (BRANCH_MAP[raw]){
+      state.inst = raw; state.target = ''; state.collapsed.clear();
+      render();
+      return;
+    }
+    toast('未找到匹配的实例代码或流程代码');
+    return;
+  }
   state.target = hit;
   state.inst = NODES[hit].inst;
-  $('fBranch').value = state.inst;
   state.collapsed.clear();
   syncTargetInput();
   render();
@@ -984,7 +980,6 @@ function openDrawer(key, type){
       state.target = key;
       state.inst = n.inst;
       state.collapsed.clear();
-      $('fBranch').value = state.inst;
       syncTargetInput();
       render();
       closeDrawer();
@@ -1056,13 +1051,6 @@ $('fDate').addEventListener('change', e => {
   state.collapsed.clear();
   render();
 });
-$('fBranch').addEventListener('change', e => {
-  state.inst = e.target.value;
-  state.target = '';
-  state.collapsed.clear();
-  syncTargetInput();
-  render();
-});
 $('fTarget').addEventListener('keydown', e => {
   if (e.key === 'Enter'){ e.preventDefault(); applyTargetSearch(); }
 });
@@ -1115,7 +1103,7 @@ $('btnReset').onclick = () => {
   syncDateText();
   $('abnormalOnly').checked = false;
   $('fSort').value = 'default';
-  initBranchSelect(); syncTargetInput();
+  syncTargetInput();
   syncDirSwitch();
   render();
   toast('已恢复全量视图');
@@ -1166,7 +1154,6 @@ function toast(msg){
 /* =========================================================
    启动
    ========================================================= */
-initBranchSelect();
 $('fDate').value = state.date;
 syncDateText();
 syncTargetInput();
