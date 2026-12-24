@@ -736,7 +736,8 @@ function renderTable(rows, basis){
     const arrow = r.hasKids
       ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">▸</button>'
       : '<span class="twisty placeholder"></span>';
-    const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
+    const upCount = n.deps.length + n.moia.length;
+    const upTag = upCount ? '<span class="tag pre">' + upCount + ' 个上游作业</span>' : '';
     const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
     const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
     return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + (r.isTarget ? ' is-target' : '') + '" data-key="' + r.key + '" data-type="job">'
@@ -745,7 +746,7 @@ function renderTable(rows, basis){
       + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
-        + '<span class="tag">Kettle</span>' + moiaTag + foldTag + hitTag + '</div></td>'
+        + '<span class="tag">Kettle</span>' + upTag + foldTag + hitTag + '</div></td>'
       + '<td class="cell-task mono">' + n.task + '</td>'
       + '<td><span class="lvl" title="按依赖树从根到叶逐级展开，L0 为根作业">L' + r.depth + '</span></td>'
       + '<td>' + statusPill(n.status) + '</td>'
