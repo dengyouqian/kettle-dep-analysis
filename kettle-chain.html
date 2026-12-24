@@ -152,6 +152,7 @@
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
   .tag.up{background:#eef5ff;color:#1d4ed8;border-color:#d9e7ff}
   .tag.down{background:#fff1f2;color:#be123c;border-color:#ffdbe0}
+  .tag.fold{background:#f3f5f9;color:#64748b;border-color:#e4e9f2}
   .cell-task{font-size:11.5px;color:#5b6a80;white-space:nowrap}
   .lvl{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:18px;padding:0 5px;border:1px solid #dde6f2;border-radius:5px;background:#f8fafd;font-family:var(--mono);font-size:11px;color:#475569}
   .lvl.moia{border-style:dashed;border-color:#e3d8fb;background:#faf7ff;color:#7c5bb5;font-size:9.5px}
@@ -570,6 +571,7 @@ function buildKeepSet(){
     if (seen.has(k)) return;
     seen.add(k);
     NODES[k].deps.forEach(d => { keep.add(d); addSubtree(d, seen); });
+    (DOWN[k] || []).forEach(d => { keep.add(d); addSubtree(d, seen); });
   }
   Object.entries(NODES).forEach(([k,n]) => {
     const hitQ = !q
@@ -608,10 +610,11 @@ function buildRows(){
     seen.add(key);
     const n = NODES[key];
     const step = (state.direction === 'both' && dir === 'down') ? -1 : 1;
-    const kids = dir === 'down' ? (DOWN[key] || []) : n.deps;
-    const collapsed = state.collapsed.has(key);
-    const hasKids = kids.length > 0;
-    rows.push({type:'job', key, n, depth, dir, hasKids, collapsed});
+    const rawKids = dir === 'down' ? (DOWN[key] || []) : n.deps;
+    const kids = sortKeys(rawKids.filter(k => (!keep || keep.has(k)) && !seen.has(k)));
+    const dirKey = key + '|' + dir;
+    const collapsed = state.collapsed.has(dirKey);
+    rows.push({type:'job', key, dirKey, n, depth, dir, kidsCount:kids.length, hasKids:kids.length > 0, collapsed});
     n.moia.forEach(m => {
       const mKey = key + '::' + m.flow;
       if (keep && state.query.trim()){
@@ -622,7 +625,7 @@ function buildRows(){
       }
       rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + step});
     });
-    if (!collapsed) sortKeys(kids).forEach(k => walk(k, depth + step, dir));
+    if (!collapsed) kids.forEach(k => walk(k, depth + step, dir));
   }
   if (state.direction === 'both'){
     roots.forEach(k => {
@@ -739,9 +742,10 @@ function renderTable(rows, basis){
       + '</tr>';
     }
     const arrow = r.hasKids
-      ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.key + '" title="展开 / 折叠">▸</button>'
+      ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">▸</button>'
       : '<span class="twisty placeholder"></span>';
     const moiaTag = n.moia.length ? '<span class="tag pre">' + n.moia.length + ' 个前置</span>' : '';
+    const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
     const dirTag = (state.direction === 'both' && r.depth !== 0)
       ? (r.depth < 0 ? '<span class="tag down">下游</span>' : '<span class="tag up">上游</span>')
       : '';
@@ -751,7 +755,7 @@ function renderTable(rows, basis){
       + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (Math.abs(r.depth)*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
-        + '<span class="tag">Kettle</span>' + dirTag + moiaTag + '</div></td>'
+        + '<span class="tag">Kettle</span>' + dirTag + moiaTag + foldTag + '</div></td>'
       + '<td class="cell-task mono">' + n.task + '</td>'
       + '<td><span class="lvl" title="L0 为基准作业；正数为上游，负数为下游">L' + r.depth + '</span></td>'
       + '<td>' + statusPill(n.status) + '</td>'
@@ -1055,7 +1059,10 @@ $('dirSwitch').addEventListener('click', e => {
 
 $('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
 $('btnCollapse').onclick = () => {
-  Object.keys(NODES).forEach(k => { if (NODES[k].deps.length) state.collapsed.add(k); });
+  Object.keys(NODES).forEach(k => {
+    if (NODES[k].deps.length) state.collapsed.add(k + '|up');
+    if ((DOWN[k] || []).length) state.collapsed.add(k + '|down');
+  });
   render();
 };
 $('btnToggleGantt').onclick = () => { state.ganttOpen = !state.ganttOpen; render(); };
