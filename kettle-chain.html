@@ -867,14 +867,11 @@ function openDrawer(key, type){
     const n = NODES[key];
     if (!n) return;
     $('drawerTitle').textContent = n.flow;
-    $('drawerSub').textContent = n.inst + ' ' + (BRANCH_MAP[n.inst] || '') + ' · 任务 ' + n.task;
+    $('drawerSub').textContent = '任务 ' + n.task;
     const dur = n.start && n.end ? fmtDur((T(n.end) - T(n.start))/1000) : '—';
     body.innerHTML =
       '<div class="d-section"><div class="d-title">作业实例</div><dl class="d-grid">'
-      + '<dt>实例代码</dt><dd class="mono">' + n.inst + ' <span class="muted">' + (BRANCH_MAP[n.inst] || '') + '</span></dd>'
-      + '<dt>流程代码</dt><dd class="mono">' + n.flow + '</dd>'
-      + '<dt>任务代码</dt><dd class="mono">' + n.task + '</dd>'
-      + '<dt>所属层级</dt><dd>' + (state.target === key ? '基准作业（链路顶端）' : '目标作业的上游依赖') + '</dd>'
+      + '<dt>实例代码</dt><dd class="mono">' + n.inst + (BRANCH_MAP[n.inst] ? '（' + BRANCH_MAP[n.inst] + '）' : '') + '</dd>'
       + '<dt>处理状态</dt><dd>' + statusPill(n.status) + '</dd>'
       + '</dl></div>'
       + '<div class="d-section"><div class="d-title">时间</div><dl class="d-grid">'
