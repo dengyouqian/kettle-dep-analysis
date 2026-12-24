@@ -78,7 +78,7 @@
   }
   input[type="text"]{font-family:var(--mono);font-size:12px}
   select{max-width:100%}
-  input:focus,select:focus{border-color:#8fb0f2;box-shadow:0 0 0 3px rgba(59,130,246,.13)}
+  input:focus,select:focus{outline:none}
   .btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid #dbe2ee;background:#fff;color:#33415a;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.15s;white-space:nowrap}
   .btn:hover{border-color:#b9c8e2;background:#f7fafe}
   .btn.primary{background:linear-gradient(180deg,#2563eb,#1d4ed8);border-color:#1d4ed8;color:#fff;box-shadow:0 4px 10px rgba(29,78,216,.22)}
@@ -277,8 +277,8 @@
 <main>
   <section class="filters">
     <div class="field">
-      <label>跑批日期</label>
-      <input type="date" id="fDate" value="2026-10-13"/>
+      <label>执行日期</label>
+      <input type="date" id="fDate" value=""/>
     </div>
     <div class="field">
       <label>选择实例</label>
@@ -533,7 +533,8 @@ function durColorFor(durMin, maxDurMin){
 /* =========================================================
    状态
    ========================================================= */
-const state = { date:'2026-10-13', inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set(), sort:'default' };
+const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
+const state = { date:todayStr(), inst:'ALL', target:'', query:'', abnormal:false, direction:'both', ganttOpen:true, collapsed:new Set(), sort:'default' };
 const $ = id => document.getElementById(id);
 
 /* =========================================================
@@ -808,11 +809,19 @@ function showEmpty(title, desc){
 /* =========================================================
    主渲染
    ========================================================= */
+function applyDateToNodes(dateStr){
+  Object.values(NODES).forEach(n => {
+    if (n.start) n.start = dateStr + n.start.slice(10);
+    if (n.end) n.end = dateStr + n.end.slice(10);
+    n.moia.forEach(m => {
+      if (m.start) m.start = dateStr + m.start.slice(10);
+      if (m.end) m.end = dateStr + m.end.slice(10);
+    });
+  });
+}
+
 function render(){
-  if (state.date !== '2026-10-13'){
-    showEmpty('该日期暂无演示数据', '演示数据仅提供 2026-10-13（数据日期 SJRQ = 2026-10-12），接入接口后可按日期查询。');
-    return;
-  }
+  applyDateToNodes(state.date);
   if (state.direction === 'down' && !state.target){
     showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码，确定基准作业后再查看其下游依赖。');
     return;
@@ -982,8 +991,14 @@ $('drawerClose').onclick = closeDrawer;
 $('backdrop').onclick = closeDrawer;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
+$('fDate').addEventListener('click', () => {
+  const el = $('fDate');
+  if (typeof el.showPicker === 'function'){
+    try { el.showPicker(); } catch(err){}
+  }
+});
 $('fDate').addEventListener('change', e => {
-  state.date = e.target.value;
+  state.date = e.target.value || todayStr();
   state.collapsed.clear();
   render();
 });
@@ -1039,8 +1054,8 @@ $('hdrFull').onclick = () => {
 $('btnReset').onclick = () => {
   state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
   state.direction = 'both'; state.sort = 'default';
-  state.collapsed.clear(); state.ganttOpen = true; state.date = '2026-10-13';
-  $('fDate').value = '2026-10-13';
+  state.collapsed.clear(); state.ganttOpen = true; state.date = todayStr();
+  $('fDate').value = state.date;
   $('abnormalOnly').checked = false;
   $('fSort').value = 'default';
   initBranchSelect(); syncTargetInput();
@@ -1095,6 +1110,7 @@ function toast(msg){
    启动
    ========================================================= */
 initBranchSelect();
+$('fDate').value = state.date;
 syncTargetInput();
 syncDirSwitch();
 render();
