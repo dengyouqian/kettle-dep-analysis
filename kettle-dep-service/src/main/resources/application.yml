@@ -1,0 +1,15 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: kettle-dep-service
+  datasource:
+    url: ${OCEANBASE_URL:jdbc:oceanbase://127.0.0.1:2881/PLA?useUnicode=true&characterEncoding=utf8}
+    username: ${OCEANBASE_USER:PLA}
+    password: ${OCEANBASE_PASSWORD:}
+    driver-class-name: com.oceanbase.jdbc.Driver
+
+logging:
+  level:
+    com.cmbc.dep: INFO

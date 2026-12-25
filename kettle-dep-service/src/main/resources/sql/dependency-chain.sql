@@ -1,0 +1,62 @@
+WITH t_dep AS (
+    SELECT SLDM, RWDM, DEP_SLDM, DEP_LCDM, DEP_RWDM, SJRQ, DEP_CLZT
+    FROM PLA.PT_JC_RW_DEP
+),
+t_rw AS (
+    SELECT SLDM, LCDM, RWDM, SJRQ, CLZT, CL_KSSJ, CL_JZSJ
+    FROM PLA.PT_JC_RW_NEW
+),
+t_zyyx AS (
+    SELECT SLDM, SJRQ, RWZT, KSSJ, JSSJ, FFMC,
+           REPLACE(REPLACE(FFMC, 'DLK_MID', 'DLK_SL'), '\JAVA\', '—') AS FFMC_NORM
+    FROM PE.PT_JC_BD_RW_ZYYXL
+),
+t_inst AS (
+    SELECT SLDM, FFMC, FFMC_NORM, SJRQ, RWZT,
+           MAX(KSSJ) AS KSSJ, MAX(JSSJ) AS JSSJ
+    FROM t_zyyx
+    WHERE SLDM <> '001'
+    GROUP BY SLDM, FFMC, FFMC_NORM, SJRQ, RWZT
+),
+t_glob AS (
+    SELECT SLDM, FFMC, FFMC_NORM, SJRQ, RWZT,
+           MAX(KSSJ) AS KSSJ, MAX(JSSJ) AS JSSJ
+    FROM t_zyyx
+    WHERE SLDM = '001'
+    GROUP BY SLDM, FFMC, FFMC_NORM, SJRQ, RWZT
+)
+SELECT
+    r.SLDM AS 实例代码,
+    r.LCDM AS 流程代码,
+    r.RWDM AS 任务代码,
+    r.SJRQ AS 数据日期,
+    r.CLZT AS 处理状态,
+    TO_CHAR(r.CL_KSSJ, 'YYYY-MM-DD HH24:MI:SS') AS 开始时间,
+    TO_CHAR(r.CL_JZSJ, 'YYYY-MM-DD HH24:MI:SS') AS 完成时间,
+    COALESCE(r.SLDM, i.SLDM, g.SLDM) AS 依赖实例代码,
+    COALESCE(k.LCDM, i.FFMC, g.FFMC) AS 依赖作业代码,
+    CASE WHEN COALESCE(k.LCDM, i.FFMC, g.FFMC) IS NULL THEN NULL ELSE d.SJRQ END AS 依赖作业数据日期,
+    CASE WHEN COALESCE(k.LCDM, i.FFMC, g.FFMC) IS NULL THEN NULL ELSE d.DEP_CLZT END AS 依赖作业处理状态,
+    COALESCE(TO_CHAR(k.CL_KSSJ, 'YYYY-MM-DD HH24:MI:SS'), i.KSSJ, g.KSSJ) AS 依赖作业开始时间,
+    COALESCE(TO_CHAR(k.CL_JZSJ, 'YYYY-MM-DD HH24:MI:SS'), i.JSSJ, g.JSSJ) AS 依赖作业完成时间
+FROM t_dep d
+JOIN t_rw r
+  ON r.SLDM = d.SLDM
+ AND r.RWDM = d.RWDM
+ AND r.SJRQ = d.SJRQ
+LEFT JOIN t_rw k
+  ON k.SLDM = d.DEP_SLDM
+ AND TO_CHAR(k.RWDM) = d.DEP_RWDM
+ AND k.SJRQ = d.SJRQ
+LEFT JOIN t_inst i
+  ON i.SLDM = d.DEP_SLDM
+ AND i.FFMC_NORM = d.DEP_RWDM
+ AND i.SJRQ = d.SJRQ
+LEFT JOIN t_glob g
+  ON g.FFMC_NORM = d.DEP_RWDM
+ AND g.SJRQ = d.SJRQ
+WHERE r.CL_KSSJ >= :startDate
+  AND r.CL_KSSJ < :endDate
+  AND (:flow IS NULL OR r.LCDM = :flow)
+  AND (:inst IS NULL OR r.SLDM = :inst)
+ORDER BY 4, 2, 5, 6

@@ -462,24 +462,38 @@ const SQL_ROWS = [
 /* 由结果集还原依赖树：Kettle 依赖进 deps，DLK_ 开头的进 moia */
 const isMoiaCode = code => code.indexOf('DLK_') >= 0;
 const NODES = {};
-SQL_ROWS.forEach(r => {
-  const key = r.inst + ':' + r.flow;
-  const n = NODES[key] || (NODES[key] = {deps:[], moia:[]});
-  n.inst = r.inst; n.flow = r.flow; n.task = r.task; n.sjrq = r.sjrq;
-  n.status = r.status; n.start = r.start; n.end = r.end;
-  if (!r.depFlow) return;
-  if (isMoiaCode(r.depFlow)){
-    if (!n.moia.some(m => m.flow === r.depFlow && m.inst === r.depInst)){
-      n.moia.push({inst:r.depInst, flow:r.depFlow, status:r.depStatus, start:r.depStart, end:r.depEnd});
-    }
-    return;
-  }
-  const dk = r.depInst + ':' + r.depFlow;
-  if (!NODES[dk]) NODES[dk] = {inst:r.depInst, flow:r.depFlow, task:'', sjrq:r.depDate,
-    status:r.depStatus, start:r.depStart, end:r.depEnd, deps:[], moia:[]};
-  if (!n.deps.includes(dk)) n.deps.push(dk);
-});
+/* 父子关系（取第一个父节点用于“只看异常/搜索”保留祖先） */
+const PARENT = {};
+/* 下游关系：反向索引，key -> 依赖它的作业 */
+const DOWN = {};
+const UP_COUNT_CACHE = new Map();
 
+function buildGraph(rows){
+  Object.keys(NODES).forEach(k => delete NODES[k]);
+  Object.keys(PARENT).forEach(k => delete PARENT[k]);
+  Object.keys(DOWN).forEach(k => delete DOWN[k]);
+  UP_COUNT_CACHE.clear();
+  rows.forEach(r => {
+    const key = r.inst + ':' + r.flow;
+    const n = NODES[key] || (NODES[key] = {deps:[], moia:[]});
+    n.inst = r.inst; n.flow = r.flow; n.task = r.task; n.sjrq = r.sjrq;
+    n.status = r.status; n.start = r.start; n.end = r.end;
+    if (!r.depFlow) return;
+    if (isMoiaCode(r.depFlow)){
+      if (!n.moia.some(m => m.flow === r.depFlow && m.inst === r.depInst)){
+        n.moia.push({inst:r.depInst, flow:r.depFlow, status:r.depStatus, start:r.depStart, end:r.depEnd});
+      }
+      return;
+    }
+    const dk = r.depInst + ':' + r.depFlow;
+    if (!NODES[dk]) NODES[dk] = {inst:r.depInst, flow:r.depFlow, task:'', sjrq:r.depDate,
+      status:r.depStatus, start:r.depStart, end:r.depEnd, deps:[], moia:[]};
+    if (!n.deps.includes(dk)) n.deps.push(dk);
+  });
+  Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { if (!PARENT[d]) PARENT[d] = k; }));
+  Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { (DOWN[d] = DOWN[d] || []).push(k); }));
+}
+buildGraph(SQL_ROWS);
 
 /* =========================================================
    基础工具
@@ -502,13 +516,6 @@ const STATUS = {
   '2':  {label:'运行中', cls:'run'}
 };
 const MOIA_STATUS = { '1':{label:'就绪',cls:'ok'}, '0':{label:'未就绪',cls:'idle'} };
-
-/* 父子关系（取第一个父节点用于“只看异常/搜索”保留祖先） */
-const PARENT = {};
-Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { if (!PARENT[d]) PARENT[d] = k; }));
-/* 下游关系：反向索引，key -> 依赖它的作业 */
-const DOWN = {};
-Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { (DOWN[d] = DOWN[d] || []).push(k); }));
 
 /* =========================================================
    色阶：开始 / 完成时间与执行时长共用
@@ -582,7 +589,6 @@ function descendantsClosure(target){
 }
 
 /* 上游作业数：逐级所有上游 Kettle 作业 + 这些作业的前置 Moia 作业 */
-const UP_COUNT_CACHE = new Map();
 function upstreamCount(key){
   if (UP_COUNT_CACHE.has(key)) return UP_COUNT_CACHE.get(key);
   const set = ancestorsClosure(key);
@@ -826,6 +832,36 @@ function showEmpty(title, desc){
 }
 
 /* =========================================================
+   数据接入：后端 /api/dependency-chain 可用时优先使用接口数据
+   默认请求同源接口；可用 ?api=http://host:8080 指定后端地址
+   ========================================================= */
+const API_BASE = (new URLSearchParams(location.search).get('api') || '').replace(/\/$/, '');
+let usingApi = false;
+async function loadFromApi(dateStr, flow){
+  let url = (API_BASE || '') + '/api/dependency-chain?date=' + encodeURIComponent(dateStr);
+  if (flow) url += '&flow=' + encodeURIComponent(flow);
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const rows = await res.json();
+  if (!Array.isArray(rows) || !rows.length) throw new Error('empty');
+  buildGraph(rows);
+  usingApi = true;
+}
+/* 数据源切换或监控日期变化时重新取数；接口不可用时回退演示数据 */
+async function reload(flow){
+  if (usingApi || API_BASE){
+    try { await loadFromApi(state.date, flow); }
+    catch (err){
+      if (usingApi) toast('接口不可用，已回退演示数据');
+      usingApi = false;
+      buildGraph(SQL_ROWS);
+      applyDateToNodes(state.date);
+    }
+  }
+  render();
+}
+
+/* =========================================================
    主渲染
    ========================================================= */
 function applyDateToNodes(dateStr){
@@ -840,7 +876,7 @@ function applyDateToNodes(dateStr){
 }
 
 function render(){
-  applyDateToNodes(state.date);
+  if (!usingApi) applyDateToNodes(state.date);
   if (state.direction === 'down' && !state.target){
     showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码，确定基准作业后再查看其下游依赖。');
     return;
@@ -945,7 +981,7 @@ $('fDate').addEventListener('change', e => {
   state.date = e.target.value || todayStr();
   syncDateText();
   state.collapsed.clear();
-  render();
+  reload();
 });
 $('fTarget').addEventListener('keydown', e => {
   if (e.key === 'Enter'){ e.preventDefault(); applyTargetSearch(); }
@@ -977,11 +1013,11 @@ $('btnCollapse').onclick = () => {
   render();
 };
 $('btnRefresh').onclick = () => {
-  render();
+  reload();
   toast('已刷新');
 };
 $('hdrRefresh').onclick = () => {
-  render();
+  reload();
   toast('已刷新');
 };
 $('hdrFull').onclick = () => {
@@ -1001,7 +1037,7 @@ $('btnReset').onclick = () => {
   $('fSort').value = 'default';
   syncTargetInput();
   syncDirSwitch();
-  render();
+  reload();
   toast('已恢复全量视图');
 };
 $('fSort').onchange = e => { state.sort = e.target.value; render(); };
@@ -1055,6 +1091,10 @@ syncDateText();
 syncTargetInput();
 syncDirSwitch();
 render();
+/* 后端接口可用时用接口数据覆盖演示数据，失败则保持演示数据 */
+if (location.protocol === 'http:' || location.protocol === 'https:'){
+  loadFromApi(state.date).then(() => render()).catch(() => {});
+}
 </script>
 </body>
 </html>
