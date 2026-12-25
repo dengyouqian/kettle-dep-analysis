@@ -149,7 +149,6 @@
   tr.job-row .flow-code:hover{color:#1d4ed8}
   tr.job-row .cell-inst:hover .inst-code{color:#1d4ed8}
   .flow-code.moia{font-weight:500;color:#5b3fa8;font-size:11.5px;max-width:320px}
-  .moia-inst{display:inline-block;margin-right:5px;padding:0 4px;border-radius:3px;background:#efe7fe;color:#6d3fc0;font-size:10px;font-weight:700;letter-spacing:.3px;vertical-align:1px}
   .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
   .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e3d8fb}
@@ -766,8 +765,7 @@ function renderTable(rows, basis){
         + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
           + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
         + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
-          + '<span class="flow-code moia" title="' + n.inst + ' · ' + n.flow + '">'
-          + '<b class="moia-inst">' + n.inst + '</b>' + n.flow + '</span>'
+          + '<span class="flow-code moia" title="' + n.inst + ' · ' + n.flow + '">' + n.flow + '</span>'
           + '<span class="tag moia">Moia</span></div></td>'
         + '<td class="cell-task muted-dash">—</td>'
         + '<td><span class="lvl moia">前置</span></td>'
