@@ -317,7 +317,7 @@
    分支（实例代码）字典 —— 来自分行对照表
    ========================================================= */
 const BRANCHES = [
-  ['002','总行'],['101','北京分行'],['102','上海分行'],['103','广州分行'],['105','武汉分行'],
+  ['001','全局'],['002','总行'],['101','北京分行'],['102','上海分行'],['103','广州分行'],['105','武汉分行'],
   ['106','大连分行'],['107','杭州分行'],['108','南京分行'],['109','太原分行'],['110','石家庄分行'],
   ['111','重庆分行'],['112','西安分行'],['113','贵阳分行'],['115','福州分行'],['116','济南分行'],
   ['117','汕头分行'],['118','深圳分行'],['119','宁波分行'],['120','成都分行'],['121','天津分行'],
@@ -434,7 +434,20 @@ const SQL_ROWS = [
   {inst:"118", flow:"J13720", task:"11119705", sjrq:"2026-10-13", status:1, start:"2026-10-13 06:58:01", end:"2026-10-13 07:48:00",
    depInst:"118", depFlow:"DLK_SL_TB8_RTL_CUST_BASIC_INFO", depDate:"2026-10-13", depStatus:0, depStart:null, depEnd:null},
   {inst:"118", flow:"J13920", task:"11119706", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:20:01", end:"2026-10-13 01:26:40",
-   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null}
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+
+  /* ---------- SLDM='001' 全局 Moia 作业（被各分行作业共享） ----------
+     depFlow 已按 SQL 归一：FFMC 中的 DLK_MID 替换为 DLK_SL，JAVA 路径替换为 — */
+  {inst:"101", flow:"J9235", task:"11118513", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:02:01", end:"2026-10-13 09:04:51",
+   depInst:"001", depFlow:"DLK_SL_CORP_CUST_BASIC_INFO_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 04:10:02", depEnd:"2026-10-13 04:38:47"},
+  {inst:"101", flow:"J9806", task:"11118518", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:58:01", end:"2026-10-13 06:54:25",
+   depInst:"001", depFlow:"DLK_GL_TB8_BRANCH_ORG_INFO", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 03:02:11", depEnd:"2026-10-13 03:19:40"},
+  {inst:"102", flow:"J12880", task:"11119104", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:16:02", end:"2026-10-13 07:18:24",
+   depInst:"001", depFlow:"DLK_SL_RTL_LOAN_AGT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 06:20:05", depEnd:"2026-10-13 06:41:33"},
+  {inst:"102", flow:"J12765", task:"11119108", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:14:02", end:"2026-10-13 05:18:07",
+   depInst:"001", depFlow:"DLK_GL_TB8_ACCT_DATE_DICT", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 00:02:03", depEnd:"2026-10-13 00:02:41"},
+  {inst:"118", flow:"J13888", task:"11119701", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:50:01", end:"2026-10-13 08:05:42",
+   depInst:"001", depFlow:"DLK_SL_SM_CUST_CLASS", depDate:"2026-10-13", depStatus:0, depStart:null, depEnd:null}
 ];
 
 /* 由结果集还原依赖树：Kettle 依赖进 deps，DLK_ 开头的进 moia */
@@ -447,8 +460,8 @@ SQL_ROWS.forEach(r => {
   n.status = r.status; n.start = r.start; n.end = r.end;
   if (!r.depFlow) return;
   if (isMoiaCode(r.depFlow)){
-    if (!n.moia.some(m => m.flow === r.depFlow)){
-      n.moia.push({flow:r.depFlow, status:r.depStatus, start:r.depStart, end:r.depEnd});
+    if (!n.moia.some(m => m.flow === r.depFlow && m.inst === r.depInst)){
+      n.moia.push({inst:r.depInst, flow:r.depFlow, status:r.depStatus, start:r.depStart, end:r.depEnd});
     }
     return;
   }
@@ -636,7 +649,7 @@ function buildRows(){
     const collapsed = state.collapsed.has(dirKey);
     rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
     n.moia.forEach(m => {
-      const mKey = key + '::' + m.flow;
+      const mKey = key + '::' + (m.inst || n.inst) + ':' + m.flow;
       if (keep && state.query.trim()){
         const q = state.query.trim().toLowerCase();
         const hitQ = n.flow.toLowerCase().indexOf(q) >= 0 || n.task.indexOf(q) >= 0 || m.flow.toLowerCase().indexOf(q) >= 0
