@@ -141,7 +141,8 @@
   .flow-cell{display:flex;align-items:center;gap:7px;min-height:24px;min-width:0}
   .twisty{width:16px;height:16px;flex:none;border:1px solid #d5deec;background:#fff;border-radius:5px;color:#64748b;font-size:11px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:.15s}
   .twisty:hover{background:#eef4ff;border-color:#9db9ee;color:#1d4ed8}
-  .twisty.closed{transform:rotate(-90deg)}
+  .twisty svg{width:9px;height:9px;display:block;transition:transform .15s}
+  .twisty.closed svg{transform:rotate(-90deg)}
   .twisty.placeholder{border-color:transparent;background:transparent;cursor:default;width:17px}
   .flow-code{font-family:var(--mono);font-size:12px;font-weight:640;color:#0f1c33;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
   tr.job-row .flow-code,tr.job-row .cell-inst{cursor:pointer}
@@ -788,7 +789,8 @@ function renderTable(rows, basis){
       + '</tr>';
     }
     const arrow = r.hasKids
-      ? '<button class="twisty' + (r.collapsed ? ' closed' : '') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">▾</button>'
+      ? '<button class="twisty' + (r.collapsed ? ' closed' : '') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>'
       : '<span class="twisty placeholder"></span>';
     const upCount = upstreamCount(r.key);
     const upTag = upCount ? '<span class="tag pre">' + upCount + ' 个上游作业</span>' : '';
