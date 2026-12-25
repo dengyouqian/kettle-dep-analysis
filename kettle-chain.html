@@ -137,7 +137,6 @@
   tr.job-row.is-abn td:first-child{box-shadow:inset 3px 0 0 #ef4444}
   td.cell-inst{white-space:nowrap}
   .inst-code{display:block;font-family:var(--mono);font-size:12px;font-weight:650;color:#22314c;letter-spacing:.3px}
-  .inst-name{display:block;font-size:10px;color:#8d99ab;margin-top:1px}
   .cell-flow{min-width:260px;overflow:hidden}
   .flow-cell{display:flex;align-items:center;gap:7px;min-height:24px;min-width:0}
   .twisty{width:16px;height:16px;flex:none;border:1px solid #d5deec;background:#fff;border-radius:5px;color:#64748b;font-size:10px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:.15s}
@@ -762,8 +761,7 @@ function renderTable(rows, basis){
     const n = r.n;
     if (r.type === 'moia'){
       return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
-        + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
-          + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+        + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span></td>'
         + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
           + '<span class="flow-code moia" title="' + n.inst + ' · ' + n.flow + '">' + n.flow + '</span>'
           + '<span class="tag moia">Moia</span></div></td>'
@@ -783,8 +781,7 @@ function renderTable(rows, basis){
     const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
     const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
     return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + (r.isTarget ? ' is-target' : '') + '" data-key="' + r.key + '" data-type="job">'
-      + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
-        + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+      + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span></td>'
       + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
