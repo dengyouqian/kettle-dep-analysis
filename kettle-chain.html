@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Kettle 作业依赖链执行分析</title>
+<style>
+  :root{
+    --bg:#f2f5f9;
+    --panel:#ffffff;
+    --line:#e3e8f0;
+    --line-soft:#eef2f7;
+    --text:#1c2534;
+    --muted:#697586;
+    --brand:#1d4ed8;
+    --brand-deep:#132a6b;
+    --shadow:0 1px 2px rgba(16,35,70,.04),0 10px 28px rgba(16,35,70,.06);
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 500px at 12% -10%, #e8effc 0%, rgba(232,239,252,0) 60%),
+      radial-gradient(900px 420px at 92% 0%, #eaf4f1 0%, rgba(234,244,241,0) 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:13px;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}
+  .muted-dash{color:#a4adbd;font-family:var(--mono)}
+
+  /* ---------- header ---------- */
+  .app-header{
+    position:sticky;top:0;z-index:30;
+    background:
+      radial-gradient(680px 170px at 82% -30%, rgba(56,189,248,.34), rgba(56,189,248,0) 70%),
+      radial-gradient(520px 180px at 14% 130%, rgba(20,184,166,.30), rgba(20,184,166,0) 72%),
+      linear-gradient(115deg,#0a1c46 0%,#16357f 40%,#1d4ed8 72%,#0f766e 100%);
+    border-bottom:1px solid rgba(255,255,255,.14);
+    box-shadow:0 10px 30px rgba(10,28,70,.24);
+  }
+  .header-inner{max-width:1600px;margin:0 auto;padding:9px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:12px;min-width:320px}
+  .brand-icon{position:relative;width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#ffffff 0%,#eaf2ff 55%,#cfe1ff 100%);border:1px solid rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 #fff,0 8px 18px rgba(3,12,36,.34),0 0 0 4px rgba(255,255,255,.10);overflow:hidden}
+  .brand-icon svg{position:relative;z-index:1;width:22px;height:22px;filter:drop-shadow(0 1px 1px rgba(16,45,110,.22))}
+  .brand h1{margin:0;font-size:15.5px;font-weight:650;letter-spacing:.3px;color:#fff}
+  .brand p{margin:2px 0 0;font-size:11.5px;color:rgba(219,232,255,.76)}
+  .header-meta{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chip{font-size:11.5px;color:#e6eeff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .chip b{color:#fff;font-weight:600;font-family:var(--mono);font-size:11px}
+  .chip.demo{background:rgba(255,196,84,.18);border-color:rgba(255,196,84,.42);color:#ffe2ae;font-weight:600}
+  .hdr-divider{width:1px;height:18px;background:rgba(255,255,255,.22);margin:0 2px}
+  .hdr-status{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#d9ecff;background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.38);padding:4px 10px;border-radius:999px;white-space:nowrap}
+  .hdr-status i{width:6px;height:6px;border-radius:50%;background:#34d399;animation:pulse 2.2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)}70%{box-shadow:0 0 0 6px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+  .hdr-icon{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);color:#eaf3ff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s;padding:0}
+  .hdr-icon:hover{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.42)}
+  .hdr-icon svg{width:15px;height:15px}
+
+  main{max-width:1600px;margin:0 auto;padding:0 22px 26px}
+
+  /* ---------- filters ---------- */
+  .filters{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;box-shadow:var(--shadow)}
+  .field{display:flex;align-items:center;gap:5px;flex:0 0 auto;width:auto;min-width:0}
+  .field.grow{flex:1 1 210px;min-width:190px}
+  .field.code-field{flex:0 0 auto;width:auto;min-width:0}
+  .field label{font-size:11.5px;color:var(--muted);letter-spacing:.2px;white-space:nowrap}
+  .field > input,.field > select{flex:0 0 92px;width:92px}
+  .field.code-field > input{flex:0 0 152px;width:152px}
+  .date-field{position:relative}
+  .date-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:4px;flex:0 0 104px;width:104px;height:30px;padding:0 6px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;color:#1f2a3c;font-size:11.5px;font-family:var(--mono);cursor:pointer;transition:.15s;white-space:nowrap}
+  .date-trigger:hover{border-color:#b9c8e2;background:#f7fafe}
+  .date-trigger #dateText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .date-trigger svg{width:12px;height:12px;flex:none;color:#8b96a8}
+  .date-native{position:absolute;left:0;bottom:0;width:104px;height:30px;opacity:0;pointer-events:none;border:0;padding:0}
+  input[type="date"],input[type="text"],select{
+    width:100%;height:30px;border:1px solid #dbe2ee;border-radius:7px;background:#fff;padding:0 6px;
+    font-size:12px;color:#1f2a3c;outline:none;font-family:inherit;
+  }
+  input[type="text"]{font-family:var(--mono);font-size:12px}
+  select{max-width:100%}
+  input:focus,select:focus{outline:none}
+  .btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid #dbe2ee;background:#fff;color:#33415a;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:#b9c8e2;background:#f7fafe}
+  .btn.primary{background:linear-gradient(180deg,#2563eb,#1d4ed8);border-color:#1d4ed8;color:#fff;box-shadow:0 4px 10px rgba(29,78,216,.22)}
+  .btn.primary:hover{background:linear-gradient(180deg,#1f57d8,#1a44bd)}
+  .btn.ghost{border-color:transparent;background:transparent;color:#5b6779}
+  .btn.ghost:hover{background:#f2f6fc}
+  .switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#3c4a60;cursor:pointer;user-select:none;height:30px;padding:0 8px;border:1px solid #dbe2ee;border-radius:7px;background:#fff}
+  .switch input{accent-color:#1d4ed8;width:14px;height:14px;cursor:pointer}
+  .segmented{display:inline-flex;height:30px;border:1px solid #dbe2ee;border-radius:7px;overflow:hidden;background:#fff;flex:none}
+  .segmented button{border:0;border-right:1px solid #e9eef7;background:transparent;color:#5b6779;font-size:12px;padding:0 10px;cursor:pointer;white-space:nowrap;transition:.15s}
+  .segmented button:last-child{border-right:0}
+  .segmented button:hover{background:#f6f9fe}
+  .segmented button.active{background:#eef4ff;color:#1d4ed8;font-weight:600;box-shadow:inset 0 -2px 0 #1d4ed8}
+
+  /* ---------- kpi ---------- */
+  .kpis{margin-top:12px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+  .kpi{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 13px 9px 15px;box-shadow:var(--shadow);overflow:hidden}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent,#1d4ed8)}
+  .kpi-label{font-size:11px;color:var(--muted);display:block}
+  .kpi-value{display:block;margin-top:3px;font-size:19.5px;font-weight:660;letter-spacing:.2px;font-variant-numeric:tabular-nums;line-height:1.1}
+  .kpi-foot{display:block;margin-top:3px;font-size:10px;color:#93a0b4}
+
+  /* ---------- legend ---------- */
+  .legend-card{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;box-shadow:var(--shadow)}
+  .legend-item{display:flex;align-items:center;gap:10px}
+  .legend-title{font-size:11.5px;color:#4c5a70;white-space:nowrap}
+  .ramp{width:140px;height:8px;border-radius:5px;border:1px solid rgba(15,35,70,.06)}
+  .ramp-labels{display:flex;flex-direction:column;font-size:10px;color:#8a94a6;line-height:1.25;font-family:var(--mono)}
+  .legend-note{margin-left:auto;font-size:11px;color:#8a94a6}
+
+  /* ---------- table card ---------- */
+  .table-card{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}
+  .table-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,#fff,#fcfdff)}
+  .toolbar-title{font-size:13.5px;font-weight:640;color:#1a2740}
+  .toolbar-sub{font-size:11.5px;color:var(--muted);margin-left:10px}
+  .toolbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .table-scroll{max-height:620px;overflow:auto}
+  table{width:100%;min-width:1300px;border-collapse:separate;border-spacing:0}
+  thead th{
+    position:sticky;top:0;z-index:2;background:#f7f9fc;text-align:left;
+    padding:6px 10px;font-size:11px;font-weight:600;color:#5b6779;letter-spacing:.3px;
+    border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  tbody td{padding:5px 10px;border-bottom:1px solid #f1f4f9;vertical-align:middle}  tbody tr:last-child td{border-bottom:none}
+  tr.job-row{cursor:default;transition:background .12s}
+  tr.job-row:hover{background:#f7faff}
+  tr.job-row.is-abn{background:#fffafa}
+  tr.job-row.is-abn:hover{background:#fff5f5}
+  tr.job-row.is-abn td:first-child{box-shadow:inset 3px 0 0 #ef4444}
+  td.cell-inst{white-space:nowrap}
+  .inst-code{display:block;font-family:var(--mono);font-size:12px;font-weight:650;color:#22314c;letter-spacing:.3px}
+  .inst-name{display:block;font-size:10px;color:#8d99ab;margin-top:1px}
+  .cell-flow{min-width:260px;overflow:hidden}
+  .flow-cell{display:flex;align-items:center;gap:7px;min-height:24px;min-width:0}
+  .twisty{width:16px;height:16px;flex:none;border:1px solid #d5deec;background:#fff;border-radius:5px;color:#64748b;font-size:10px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:.15s}
+  .twisty:hover{background:#eef4ff;border-color:#9db9ee;color:#1d4ed8}
+  .twisty.open{transform:rotate(90deg)}
+  .twisty.placeholder{border-color:transparent;background:transparent;cursor:default;width:17px}
+  .flow-code{font-family:var(--mono);font-size:12px;font-weight:640;color:#0f1c33;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+  tr.job-row .flow-code,tr.job-row .cell-inst{cursor:pointer}
+  tr.job-row .flow-code:hover{color:#1d4ed8}
+  tr.job-row .cell-inst:hover .inst-code{color:#1d4ed8}
+  .flow-code.moia{font-weight:500;color:#5b3fa8;font-size:11.5px;max-width:250px}
+  .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
+  .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
+  .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e3d8fb}
+  .tag.fold{background:#f3f5f9;color:#64748b;border-color:#e4e9f2}
+  .tag.hit{background:#e8f0ff;color:#1d4ed8;border-color:#cfdfff;font-weight:600}
+  tr.job-row.is-target{background:#f4f8ff}
+  tr.job-row.is-target td:first-child{box-shadow:inset 3px 0 0 #1d4ed8}
+  .cell-task{font-size:11.5px;color:#5b6a80;white-space:nowrap}
+  .lvl{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:18px;padding:0 5px;border:1px solid #dde6f2;border-radius:5px;background:#f8fafd;font-family:var(--mono);font-size:11px;color:#475569}
+  .lvl.moia{border-style:dashed;border-color:#e3d8fb;background:#faf7ff;color:#7c5bb5;font-size:9.5px}
+  .status{display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap}
+  .status i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+  .status.ok{background:#e9f8ef;color:#15803d}
+  .status.fail{background:#fdeceb;color:#b91c1c}
+  .status.idle{background:#f1f4f8;color:#64748b}
+  .status.run{background:#e9f1ff;color:#1d4ed8}
+  .time-pill{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:92px;height:20px;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .time-pill i{width:5px;height:5px;border-radius:50%;display:block;flex:none}
+  tr.moia-row{background:#fbf9ff;box-shadow:inset 3px 0 0 #e6dcfb}
+  tr.moia-row:hover{background:#f7f3ff}
+  tr.moia-row td{border-bottom:1px dashed #ece4fb;padding-top:5px;padding-bottom:5px}
+  .empty{padding:54px 20px;text-align:center;color:#8b96a8}
+  .empty strong{display:block;font-size:14px;color:#4a5872;margin-bottom:8px;font-weight:600}
+  .empty span{font-size:12px}
+
+  footer{max-width:1600px;margin:14px auto 0;padding:0 22px;font-size:11px;color:#93a0b4;line-height:1.7}
+  footer code{font-family:var(--mono);background:#eaeff7;color:#4b5b74;padding:1px 5px;border-radius:4px;font-size:10.5px}
+
+  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:#1c2534;color:#fff;font-size:12px;padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;z-index:60;box-shadow:0 12px 30px rgba(15,25,45,.25)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:1200px){
+    .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .legend-note{margin-left:0}
+  }
+  @media (max-width:760px){
+    main,.header-inner{padding-left:14px;padding-right:14px}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .header-meta{margin-left:0}
+    .filters{padding:10px;gap:8px}
+    .filters .field{flex:1 1 100%}
+    .field > input,.field > select{flex:1 1 auto;width:auto}
+    .legend-card{gap:16px}
+  }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="brandStroke" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#0b2a6b"/>
+              <stop offset="1" stop-color="#2563eb"/>
+            </linearGradient>
+          </defs>
+          <g stroke="url(#brandStroke)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
+          </g>
+        </svg>
+      </div>
+      <div>
+        <h1>Kettle 作业依赖链执行分析</h1>
+      </div>
+    </div>
+    <div class="header-meta">
+      <span class="hdr-divider"></span>
+      <span class="hdr-status"><i></i>数据已同步</span>
+      <button class="hdr-icon" id="hdrRefresh" title="刷新数据" aria-label="刷新数据">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <button class="hdr-icon" id="hdrFull" title="全屏显示" aria-label="全屏显示">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3"/><path d="M16 3h3a2 2 0 012 2v3"/><path d="M8 21H5a2 2 0 01-2-2v-3"/><path d="M16 21h3a2 2 0 002-2v-3"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="filters">
+    <div class="field date-field">
+      <label>执行日期</label>
+      <button type="button" class="date-trigger" id="dateTrigger" aria-label="选择执行日期">
+        <span id="dateText">—</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+      </button>
+      <input type="date" id="fDate" class="date-native" value="" tabindex="-1" aria-hidden="true"/>
+    </div>
+    <div class="field code-field">
+      <label>作业检索</label>
+      <input type="text" id="fTarget" placeholder="实例代码 / 流程代码" autocomplete="off"/>
+    </div>
+    <div class="field">
+      <label>排序方式</label>
+      <select id="fSort">
+        <option value="default">默认顺序</option>
+        <option value="start">开始时间</option>
+        <option value="dur">执行时长</option>
+      </select>
+    </div>
+    <div class="segmented" id="dirSwitch" role="group" aria-label="依赖方向">
+      <button type="button" data-dir="both" class="active">全链路</button>
+      <button type="button" data-dir="up">仅上游</button>
+      <button type="button" data-dir="down">仅下游</button>
+    </div>
+    <label class="switch"><input type="checkbox" id="abnormalOnly"/>只看异常</label>
+    <button class="btn" id="btnExpand">全部展开</button>
+    <button class="btn" id="btnCollapse">全部折叠</button>
+    <button class="btn" id="btnReset">查看全部</button>
+    <button class="btn" id="btnExport">导出</button>
+    <button class="btn primary" id="btnRefresh">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-3.5-7.1"/><path d="M21 3v6h-6"/></svg>
+      刷新
+    </button>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="legend-card" id="legend"></section>
+
+  <section class="table-card">
+    <div class="table-scroll">
+      <table id="tableEl">
+        <colgroup>
+          <col style="width:122px"/><col style="width:300px"/><col style="width:140px"/><col style="width:88px"/>
+          <col style="width:104px"/><col style="width:160px"/><col style="width:160px"/><col style="width:160px"/>
+        </colgroup>
+        <thead>
+          <tr>
+            <th>实例代码</th>
+            <th>流程代码</th>
+            <th>任务代码</th>
+            <th>所属层级</th>
+            <th>处理状态</th>
+            <th>开始时间</th>
+            <th>完成时间</th>
+            <th>执行时长</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyState" hidden>
+      <strong id="emptyTitle">暂无数据</strong>
+      <span id="emptyDesc"></span>
+    </div>
+  </section>
+
+  <footer>
+    数据来源：最终版依赖链 SQL ——
+    <code>PLA.PT_JC_RW_DEP</code>（依赖边：SLDM/RWDM/DEP_SLDM/DEP_LCDM/DEP_RWDM/DEP_CLZT）、
+    <code>PLA.PT_JC_RW_NEW</code>（实例：LCDM/RWDM/SJRQ/CLZT/CL_KSSJ/CL_JZSJ）、
+    <code>PE.PT_JC_BD_RW_ZYYXL</code>（Moia：FFMC→FFMC_NORM、RWZT、KSSJ、JSSJ；SLDM=001 取全局作业）。
+    按 CL_KSSJ 落在所选执行日期内过滤，输出一行一条上游依赖边；Moia 作业仅作为前置依赖，不参与 Kettle 链路分层。
+  </footer>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   分支（实例代码）字典 —— 来自分行对照表
+   ========================================================= */
+const BRANCHES = [
+  ['002','总行'],['101','北京分行'],['102','上海分行'],['103','广州分行'],['105','武汉分行'],
+  ['106','大连分行'],['107','杭州分行'],['108','南京分行'],['109','太原分行'],['110','石家庄分行'],
+  ['111','重庆分行'],['112','西安分行'],['113','贵阳分行'],['115','福州分行'],['116','济南分行'],
+  ['117','汕头分行'],['118','深圳分行'],['119','宁波分行'],['120','成都分行'],['121','天津分行'],
+  ['122','昆明分行'],['123','泉州分行'],['124','海口分行'],['126','苏州分行'],['127','青岛分行'],
+  ['128','温州分行'],['129','厦门分行'],['130','郑州分行'],['131','长沙分行'],['133','长春分行'],
+  ['134','合肥分行'],['135','南昌分行'],['155','南宁分行'],['164','呼和浩特分行'],['165','沈阳分行'],
+  ['166','拉萨分行'],['167','兰州分行'],['168','哈尔滨分行'],['169','上海自贸区分行'],['170','乌鲁木齐分行'],
+  ['171','银川分行'],['172','西宁分行'],['201','香港分行'],['800','村镇银行']
+];
+const BRANCH_MAP = Object.fromEntries(BRANCHES);
+
+/* =========================================================
+   最终版 SQL 结果集（一行 = 一条上游依赖边）
+   字段与 SQL 列别名一一对应：
+     实例代码 SLDM / 流程代码 LCDM / 任务代码 RWM / 数据日期 SJRQ /
+     处理状态 CLZT / 开始时间 CL_KSSJ / 完成时间 CL_JZSJ
+     依赖实例代码 / 依赖作业代码 / 依赖作业数据日期 /
+     依赖作业处理状态 / 依赖作业开始时间 / 依赖作业完成时间
+   说明：
+     1. 依赖作业代码 = Kettle 流程代码（k.LCDM）或 Moia 流程代码（g.FFMC_NORM，DLK_ 开头）；
+     2. depFlow 为空表示该作业无上游依赖（对应 SQL 中 LEFT JOIN 未命中）。
+   ========================================================= */
+const SQL_ROWS = [
+  {inst:"101", flow:"J9235", task:"11118513", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:02:01", end:"2026-10-13 09:04:51",
+   depInst:"101", depFlow:"J9594", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:31:01", depEnd:"2026-10-13 07:56:38"},
+  {inst:"101", flow:"J9235", task:"11118513", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:02:01", end:"2026-10-13 09:04:51",
+   depInst:"101", depFlow:"J9806", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:58:01", depEnd:"2026-10-13 06:54:25"},
+  {inst:"101", flow:"J9235", task:"11118513", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:02:01", end:"2026-10-13 09:04:51",
+   depInst:"101", depFlow:"DLK_SL_TB8_RTL_CUST_FIN_ASSET_INFO", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 04:57:21", depEnd:"2026-10-13 05:17:11"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"101", depFlow:"J9717", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:13:01", depEnd:"2026-10-13 05:22:16"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"101", depFlow:"J9962", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 02:31:01", depEnd:"2026-10-13 02:49:24"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"101", depFlow:"DLK_SL_TB8_RTL_LOAN_CRDT_AGT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 02:49:39", depEnd:"2026-10-13 02:52:43"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"101", depFlow:"DLK_SL_SCA_T_G1104_S71_LOAN_ACCT", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:38:39", depEnd:"2026-10-13 07:41:45"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"101", depFlow:"DLK_SL_TB8_RTL_LOAN_AGT_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 03:26:31", depEnd:"2026-10-13 03:35:12"},
+  {inst:"101", flow:"J9717", task:"11118517", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:13:01", end:"2026-10-13 05:22:16",
+   depInst:"101", depFlow:"T800002275", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:10:01", depEnd:"2026-10-13 01:10:06"},
+  {inst:"101", flow:"J9717", task:"11118517", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:13:01", end:"2026-10-13 05:22:16",
+   depInst:"101", depFlow:"T800002451", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:11:01", depEnd:"2026-10-13 01:11:03"},
+  {inst:"101", flow:"J9717", task:"11118517", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:13:01", end:"2026-10-13 05:22:16",
+   depInst:"101", depFlow:"DLK_SL_TB8_CORP_CUST_BASIC_INFO_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 04:59:10", depEnd:"2026-10-13 05:12:49"},
+  {inst:"101", flow:"J9962", task:"11118522", sjrq:"2026-10-13", status:1, start:"2026-10-13 02:31:01", end:"2026-10-13 02:49:24",
+   depInst:"101", depFlow:"DLK_SL_TB8_ELEC_CARD_AGT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 02:26:48", depEnd:"2026-10-13 02:30:37"},
+  {inst:"101", flow:"T800002275", task:"11118523", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:10:01", end:"2026-10-13 01:10:06",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"101", flow:"T800002451", task:"11118524", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:11:01", end:"2026-10-13 01:11:03",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"101", flow:"J9806", task:"11118518", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:58:01", end:"2026-10-13 06:54:25",
+   depInst:"101", depFlow:"J9894", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:35:01", depEnd:"2026-10-13 01:39:48"},
+  {inst:"101", flow:"J9806", task:"11118518", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:58:01", end:"2026-10-13 06:54:25",
+   depInst:"101", depFlow:"J9816", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:39:01", depEnd:"2026-10-13 01:39:38"},
+  {inst:"101", flow:"J9806", task:"11118518", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:58:01", end:"2026-10-13 06:54:25",
+   depInst:"101", depFlow:"DLK_SL_TB8_RTL_CUST_BASIC_INFO", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:29:47", depEnd:"2026-10-13 05:56:32"},
+  {inst:"101", flow:"J9894", task:"11118520", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:35:01", end:"2026-10-13 01:39:48",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"101", flow:"J9816", task:"11118519", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:39:01", end:"2026-10-13 01:39:38",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"101", flow:"J9950", task:"11118521", sjrq:"2026-10-13", status:1, start:"2026-10-13 09:10:01", end:"2026-10-13 09:18:21",
+   depInst:"101", depFlow:"DLK_SL_TB8_SM_CUST_CLASS", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:04:31", depEnd:"2026-10-13 05:24:41"},
+  {inst:"101", flow:"J9490", task:"11118514", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:36:01", end:"2026-10-13 01:37:32",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"101", flow:"J9494", task:"11118515", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:24:01", end:"2026-10-13 01:36:06",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J12882", task:"11119101", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:29:02", end:"2026-10-13 08:30:59",
+   depInst:"102", depFlow:"J809905275", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 08:21:02", depEnd:"2026-10-13 08:22:32"},
+  {inst:"102", flow:"J12882", task:"11119101", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:29:02", end:"2026-10-13 08:30:59",
+   depInst:"102", depFlow:"J809905273", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 08:23:02", depEnd:"2026-10-13 08:25:07"},
+  {inst:"102", flow:"J809905275", task:"11119102", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:21:02", end:"2026-10-13 08:22:32",
+   depInst:"102", depFlow:"J12880", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:16:02", depEnd:"2026-10-13 07:18:24"},
+  {inst:"102", flow:"J12880", task:"11119104", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:16:02", end:"2026-10-13 07:18:24",
+   depInst:"102", depFlow:"T115128", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:12:02", depEnd:"2026-10-13 07:14:46"},
+  {inst:"102", flow:"T115128", task:"11119106", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:12:02", end:"2026-10-13 07:14:46",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J809905273", task:"11119103", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:23:02", end:"2026-10-13 08:25:07",
+   depInst:"102", depFlow:"J12881", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:16:02", depEnd:"2026-10-13 07:21:00"},
+  {inst:"102", flow:"J12881", task:"11119105", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:16:02", end:"2026-10-13 07:21:00",
+   depInst:"102", depFlow:"T114044", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:04:02", depEnd:"2026-10-13 07:11:17"},
+  {inst:"102", flow:"T114044", task:"11119107", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:04:02", end:"2026-10-13 07:11:17",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J12765", task:"11119108", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:14:02", end:"2026-10-13 05:18:07",
+   depInst:"102", depFlow:"T113943", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:08:02", depEnd:"2026-10-13 05:13:37"},
+  {inst:"102", flow:"T113943", task:"11119109", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:08:02", end:"2026-10-13 05:13:37",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J10960", task:"11119110", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:10:02", end:"2026-10-13 01:11:59",
+   depInst:"102", depFlow:"T115566", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:09:02", depEnd:"2026-10-13 01:09:09"},
+  {inst:"102", flow:"T115566", task:"11119111", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:09:02", end:"2026-10-13 01:09:09",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J12863", task:"11119112", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:42:02", end:"2026-10-13 01:43:23",
+   depInst:"102", depFlow:"J80990372", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 01:40:02", depEnd:"2026-10-13 01:41:51"},
+  {inst:"102", flow:"J80990372", task:"11119113", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:40:02", end:"2026-10-13 01:41:51",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"102", flow:"J12856", task:"11119114", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:23:02", end:"2026-10-13 05:24:32",
+   depInst:"102", depFlow:"J80990354", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:19:02", depEnd:"2026-10-13 05:22:16"},
+  {inst:"102", flow:"J80990354", task:"11119115", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:19:02", end:"2026-10-13 05:22:16",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"118", flow:"J13888", task:"11119701", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:50:01", end:"2026-10-13 08:05:42",
+   depInst:"118", depFlow:"J13610", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:20:01", depEnd:"2026-10-13 07:45:20"},
+  {inst:"118", flow:"J13888", task:"11119701", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:50:01", end:"2026-10-13 08:05:42",
+   depInst:"118", depFlow:"J13720", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 06:58:01", depEnd:"2026-10-13 07:48:00"},
+  {inst:"118", flow:"J13888", task:"11119701", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:50:01", end:"2026-10-13 08:05:42",
+   depInst:"118", depFlow:"DLK_SL_TB8_CORP_CUST_BASIC_INFO_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:18:40", depEnd:"2026-10-13 07:41:05"},
+  {inst:"118", flow:"J13610", task:"11119702", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:20:01", end:"2026-10-13 07:45:20",
+   depInst:"118", depFlow:"J13608", depDate:"2026-10-13", depStatus:-1, depStart:"2026-10-13 06:40:01", depEnd:"2026-10-13 07:10:30"},
+  {inst:"118", flow:"J13610", task:"11119702", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:20:01", end:"2026-10-13 07:45:20",
+   depInst:"118", depFlow:"T115902", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 07:05:01", depEnd:"2026-10-13 07:15:40"},
+  {inst:"118", flow:"J13608", task:"11119703", sjrq:"2026-10-13", status:-1, start:"2026-10-13 06:40:01", end:"2026-10-13 07:10:30",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"118", flow:"T115902", task:"11119704", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:05:01", end:"2026-10-13 07:15:40",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
+  {inst:"118", flow:"J13720", task:"11119705", sjrq:"2026-10-13", status:1, start:"2026-10-13 06:58:01", end:"2026-10-13 07:48:00",
+   depInst:"118", depFlow:"DLK_SL_TB8_RTL_CUST_BASIC_INFO", depDate:"2026-10-13", depStatus:0, depStart:null, depEnd:null},
+  {inst:"118", flow:"J13920", task:"11119706", sjrq:"2026-10-13", status:1, start:"2026-10-13 01:20:01", end:"2026-10-13 01:26:40",
+   depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null}
+];
+
+/* 由结果集还原依赖树：Kettle 依赖进 deps，DLK_ 开头的进 moia */
+const isMoiaCode = code => code.indexOf('DLK_') >= 0;
+const NODES = {};
+SQL_ROWS.forEach(r => {
+  const key = r.inst + ':' + r.flow;
+  const n = NODES[key] || (NODES[key] = {deps:[], moia:[]});
+  n.inst = r.inst; n.flow = r.flow; n.task = r.task; n.sjrq = r.sjrq;
+  n.status = r.status; n.start = r.start; n.end = r.end;
+  if (!r.depFlow) return;
+  if (isMoiaCode(r.depFlow)){
+    if (!n.moia.some(m => m.flow === r.depFlow)){
+      n.moia.push({flow:r.depFlow, status:r.depStatus, start:r.depStart, end:r.depEnd});
+    }
+    return;
+  }
+  const dk = r.depInst + ':' + r.depFlow;
+  if (!NODES[dk]) NODES[dk] = {inst:r.depInst, flow:r.depFlow, task:'', sjrq:r.depDate,
+    status:r.depStatus, start:r.depStart, end:r.depEnd, deps:[], moia:[]};
+  if (!n.deps.includes(dk)) n.deps.push(dk);
+});
+
+
+/* =========================================================
+   基础工具
+   ========================================================= */
+const T = s => s ? new Date(s.replace(' ','T')).getTime() : null;
+const pad = n => String(n).padStart(2,'0');
+const fmtClock = s => s ? s.slice(11) : '—';
+const clockFromMs = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+function fmtDur(sec){
+  sec = Math.round(sec);
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60;
+  if (h) return h + '时' + pad(m) + '分';
+  if (m) return m + '分' + pad(s) + '秒';
+  return s + '秒';
+}
+const STATUS = {
+  '1':  {label:'成功', cls:'ok'},
+  '-1': {label:'失败', cls:'fail'},
+  '0':  {label:'未完成', cls:'idle'},
+  '2':  {label:'运行中', cls:'run'}
+};
+const MOIA_STATUS = { '1':{label:'就绪',cls:'ok'}, '0':{label:'未就绪',cls:'idle'} };
+
+/* 父子关系（取第一个父节点用于“只看异常/搜索”保留祖先） */
+const PARENT = {};
+Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { if (!PARENT[d]) PARENT[d] = k; }));
+/* 下游关系：反向索引，key -> 依赖它的作业 */
+const DOWN = {};
+Object.entries(NODES).forEach(([k,n]) => n.deps.forEach(d => { (DOWN[d] = DOWN[d] || []).push(k); }));
+
+/* =========================================================
+   色阶：开始 / 完成时间与执行时长共用
+   深绿 → 浅绿 → 黄 → 橙 → 浅红 → 深红（连续过渡，越晚 / 越长越红）
+   ========================================================= */
+const SCALE_ANCHORS = [
+  {t:0.00, h:150, s:56, l:27},
+  {t:0.20, h:118, s:58, l:44},
+  {t:0.40, h:80,  s:70, l:52},
+  {t:0.55, h:48,  s:88, l:56},
+  {t:0.72, h:28,  s:90, l:58},
+  {t:0.86, h:10,  s:82, l:63},
+  {t:1.00, h:0,   s:68, l:40}
+];
+function hsl(h, s, l){
+  return 'hsl(' + h.toFixed(1) + ',' + s.toFixed(1) + '%,' + l.toFixed(1) + '%)';
+}
+function scaleAt(t){
+  t = Math.max(0, Math.min(1, t));
+  let i = 0;
+  while (i < SCALE_ANCHORS.length - 2 && t > SCALE_ANCHORS[i+1].t) i++;
+  const a = SCALE_ANCHORS[i], b = SCALE_ANCHORS[i+1];
+  const k = Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t || 1)));
+  const h = a.h + (b.h - a.h) * k;
+  const s = a.s + (b.s - a.s) * k;
+  const l = a.l + (b.l - a.l) * k;
+  return {
+    solid: hsl(h, s, l),
+    bg: hsl(h, Math.max(32, s * .62), 95),
+    fg: hsl(h, Math.max(45, s * .85), 30)
+  };
+}
+function timeColorFor(offsetMin, maxOffsetMin){
+  const span = Math.max(1, maxOffsetMin);
+  return scaleAt(offsetMin / span);
+}
+function durColorFor(durMin, maxDurMin){
+  return scaleAt(durMin / Math.max(1, maxDurMin));
+}
+
+/* =========================================================
+   状态
+   ========================================================= */
+const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
+const state = { date:todayStr(), inst:'ALL', target:'', query:'', abnormal:false, direction:'both', collapsed:new Set(), sort:'default' };
+const $ = id => document.getElementById(id);
+
+/* =========================================================
+   链路构建
+   ========================================================= */
+function hasConsumer(k){ return (DOWN[k] || []).length > 0; }
+
+function ancestorsClosure(target){
+  const set = new Set([target]);
+  const stack = [target];
+  while (stack.length){
+    const k = stack.pop();
+    NODES[k].deps.forEach(d => { if (!set.has(d)){ set.add(d); stack.push(d); } });
+  }
+  return set;
+}
+
+function descendantsClosure(target){
+  const set = new Set([target]);
+  const stack = [target];
+  while (stack.length){
+    const k = stack.pop();
+    (DOWN[k] || []).forEach(d => { if (!set.has(d)){ set.add(d); stack.push(d); } });
+  }
+  return set;
+}
+
+/* 各模式的作用范围：down = 下游闭包，up = 上游闭包，both = 两者并集；null 表示全量 */
+function scopeSet(){
+  if (state.direction === 'down') return state.target ? descendantsClosure(state.target) : new Set();
+  if (state.direction === 'up') return state.target ? ancestorsClosure(state.target) : null;
+  if (!state.target) return null;
+  const set = ancestorsClosure(state.target);
+  descendantsClosure(state.target).forEach(k => set.add(k));
+  return set;
+}
+
+/* 根节点 = 作用范围内没有下游消费方的作业，保证“下游在上、前置在下” */
+function getRootKeys(scope){
+  const inScope = k => !scope || scope.has(k);
+  const inInst = k => state.inst === 'ALL' || NODES[k].inst === state.inst;
+  return Object.keys(NODES)
+    .filter(k => inScope(k) && inInst(k) && !(DOWN[k] || []).some(d => inScope(d) && inInst(d)))
+    .sort((a,b) => NODES[a].inst.localeCompare(NODES[b].inst) || T(NODES[a].start) - T(NODES[b].start));
+}
+
+function buildKeepSet(){
+  const q = state.query.trim().toLowerCase();
+  if (!q && !state.abnormal) return null;
+  const keep = new Set();
+  function addAncestors(k){
+    let cur = k;
+    while (cur && !keep.has(cur)){ keep.add(cur); cur = PARENT[cur]; }
+  }
+  function addSubtree(k, seen){
+    seen = seen || new Set();
+    if (seen.has(k)) return;
+    seen.add(k);
+    NODES[k].deps.forEach(d => { keep.add(d); addSubtree(d, seen); });
+    (DOWN[k] || []).forEach(d => { keep.add(d); addSubtree(d, seen); });
+  }
+  Object.entries(NODES).forEach(([k,n]) => {
+    const hitQ = !q
+      || n.flow.toLowerCase().indexOf(q) >= 0
+      || n.task.indexOf(q) >= 0
+      || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0
+      || n.moia.some(m => m.flow.toLowerCase().indexOf(q) >= 0);
+    const hitAbn = !state.abnormal || n.status !== 1 || n.moia.some(m => m.status !== 1);
+    if (hitQ && hitAbn){
+      addAncestors(k);
+      if (q) addSubtree(k);
+    }
+  });
+  return keep;
+}
+
+function sortKeys(keys){
+  const arr = keys.slice();
+  if (state.sort === 'start'){
+    arr.sort((a,b) => (T(NODES[a].start) || 0) - (T(NODES[b].start) || 0));
+  } else if (state.sort === 'dur'){
+    const dur = k => NODES[k].start && NODES[k].end ? T(NODES[k].end) - T(NODES[k].start) : -1;
+    arr.sort((a,b) => dur(b) - dur(a));
+  }
+  return arr;
+}
+
+function buildRows(){
+  const scope = scopeSet();
+  const inScope = k => !scope || scope.has(k);
+  const roots = sortKeys(getRootKeys(scope));
+  const keep = buildKeepSet();
+  const rows = [];
+  const seen = new Set();
+  function walk(key, depth, path){
+    if (seen.has(key) || path.has(key)) return;
+    if (keep && !keep.has(key)) return;
+    seen.add(key);
+    const n = NODES[key];
+    const kids = sortKeys(n.deps.filter(k => inScope(k) && (!keep || keep.has(k)) && !seen.has(k)));
+    const dirKey = key + '|' + depth;
+    const collapsed = state.collapsed.has(dirKey);
+    rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
+    n.moia.forEach(m => {
+      const mKey = key + '::' + m.flow;
+      if (keep && state.query.trim()){
+        const q = state.query.trim().toLowerCase();
+        const hitQ = n.flow.toLowerCase().indexOf(q) >= 0 || n.task.indexOf(q) >= 0 || m.flow.toLowerCase().indexOf(q) >= 0
+          || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
+        if (!hitQ) return;
+      }
+      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
+    });
+    if (!collapsed){
+      const nextPath = new Set(path);
+      nextPath.add(key);
+      kids.forEach(k => walk(k, depth + 1, nextPath));
+    }
+  }
+  roots.forEach(k => walk(k, 0, new Set()));
+  return {roots, rows};
+}
+
+/* =========================================================
+   渲染：KPI / 图例 / 明细表 / 甘特
+   ========================================================= */
+function computeBasis(rows){
+  let t0 = Infinity, t1 = -Infinity, maxDur = 0;
+  rows.forEach(r => {
+    if (r.n.start) t0 = Math.min(t0, T(r.n.start));
+    if (r.n.end) t1 = Math.max(t1, T(r.n.end));
+    if (r.n.start && r.n.end) maxDur = Math.max(maxDur, (T(r.n.end) - T(r.n.start))/60000);
+  });
+  if (!isFinite(t0)) return null;
+  return {t0, t1, maxOffset:(t1-t0)/60000, maxDur, spanMs:t1-t0};
+}
+
+function statusPill(status){
+  const s = STATUS[String(status)] || {label:'未知', cls:'idle'};
+  return '<span class="status ' + s.cls + '"><i></i>' + s.label + '</span>';
+}
+function moiaStatusPill(status){
+  const s = MOIA_STATUS[String(status)] || {label:'未知', cls:'idle'};
+  return '<span class="status ' + s.cls + '"><i></i>' + s.label + '</span>';
+}
+function timePill(str, basis){
+  if (!str) return '<span class="muted-dash">—</span>';
+  const c = timeColorFor((T(str) - basis.t0)/60000, basis.maxOffset);
+  return '<span class="time-pill" style="background:' + c.bg + ';color:' + c.fg + '" title="' + str + '">'
+       + '<i style="background:' + c.solid + '"></i>' + fmtClock(str) + '</span>';
+}
+function durCell(n, basis){
+  if (!n.start || !n.end) return '<span class="muted-dash">—</span>';
+  const sec = (T(n.end) - T(n.start))/1000;
+  const c = durColorFor(sec/60, basis.maxDur || 1);
+  return '<span class="time-pill" style="background:' + c.bg + ';color:' + c.fg + '">'
+       + '<i style="background:' + c.solid + '"></i>' + fmtDur(sec) + '</span>';
+}
+
+function renderKPIs(roots, rows){
+  const jobs = rows.filter(r => r.type === 'job');
+  const moias = rows.filter(r => r.type === 'moia');
+  const abn = jobs.filter(r => r.n.status !== 1).length;
+  const moiaBad = moias.filter(r => r.n.status !== 1).length;
+  const basis = computeBasis(rows);
+  const span = basis ? fmtDur(basis.spanMs/1000) : '—';
+  const maxDepth = jobs.reduce((m,r) => Math.max(m, r.depth), 0);
+  const chainCount = jobs.filter(r => r.depth === 0).length;
+  const data = [
+    {label:'Kettle 作业', value:jobs.length, foot:chainCount + ' 条链路 · 最深 L' + maxDepth, accent:'#1d4ed8'},
+    {label:'异常作业', value:abn, foot:abn ? '存在失败 / 未完成作业' : '全部成功', accent:abn ? '#dc2626' : '#16a34a'},
+    {label:'前置 Moia 依赖', value:moias.length, foot:'仅作前置依赖，不参与链路分层', accent:'#7c3aed'},
+    {label:'Moia 未就绪', value:moiaBad, foot:moiaBad ? '前置未产出，需关注' : '全部就绪', accent:moiaBad ? '#d97706' : '#0f766e'},
+    {label:'链路总跨度', value:span, foot:basis ? clockFromMs(basis.t0) + ' → ' + clockFromMs(basis.t1) : '—', accent:'#0f766e'}
+  ];
+  $('kpis').innerHTML = data.map(d =>
+    '<div class="kpi" style="--accent:' + d.accent + '">'
+    + '<span class="kpi-label">' + d.label + '</span>'
+    + '<span class="kpi-value">' + d.value + '</span>'
+    + '<span class="kpi-foot">' + d.foot + '</span></div>'
+  ).join('');
+}
+
+function renderLegend(basis){
+  const stops = Array.from({length:11}, (_, i) => scaleAt(i/10).solid).join(',');
+  const startClock = basis ? clockFromMs(basis.t0) : '—';
+  const endClock = basis ? clockFromMs(basis.t1) : '—';
+  const maxDurLabel = basis ? (Math.ceil(basis.maxDur/10)*10 || 10) + 'm' : '—';
+  $('legend').innerHTML =
+    '<div class="legend-item">'
+      + '<span class="legend-title">开始 / 完成时间</span>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + stops + ')"></div>'
+      + '<div class="ramp-labels"><span>早 ' + startClock + '</span><span>晚 ' + endClock + '</span></div>'
+    + '</div>'
+    + '<div class="legend-item">'
+      + '<span class="legend-title">执行时长</span>'
+      + '<div class="ramp" style="background:linear-gradient(90deg,' + stops + ')"></div>'
+      + '<div class="ramp-labels"><span>短</span><span>长 ' + maxDurLabel + '</span></div>'
+    + '</div>'
+    + '<span class="legend-note">时间以链路最早开始时间为基准、时长按链路最大值归一，两者共用同一连续色阶：深绿 → 浅绿 → 黄 → 橙 → 浅红 → 深红，越晚 / 越长颜色越红。</span>';
+}
+
+function renderTable(rows, basis){
+  const tbody = $('tbody');
+  const html = rows.map(r => {
+    const n = r.n;
+    if (r.type === 'moia'){
+      return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
+        + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
+          + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+        + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+          + '<span class="flow-code moia" title="' + n.flow + '">' + n.flow + '</span>'
+          + '<span class="tag moia">Moia</span></div></td>'
+        + '<td class="cell-task muted-dash">—</td>'
+        + '<td><span class="lvl moia">前置</span></td>'
+        + '<td>' + moiaStatusPill(n.status) + '</td>'
+        + '<td>' + timePill(n.start, basis) + '</td>'
+        + '<td>' + timePill(n.end, basis) + '</td>'
+        + '<td>' + durCell(n, basis) + '</td>'
+      + '</tr>';
+    }
+    const arrow = r.hasKids
+      ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">▸</button>'
+      : '<span class="twisty placeholder"></span>';
+    const upCount = n.deps.length + n.moia.length;
+    const upTag = upCount ? '<span class="tag pre">' + upCount + ' 个上游作业</span>' : '';
+    const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
+    const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
+    return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + (r.isTarget ? ' is-target' : '') + '" data-key="' + r.key + '" data-type="job">'
+      + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span>'
+        + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
+      + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+        + arrow
+        + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
+        + '<span class="tag">Kettle</span>' + upTag + foldTag + hitTag + '</div></td>'
+      + '<td class="cell-task mono">' + n.task + '</td>'
+      + '<td><span class="lvl" title="按依赖树从根到叶逐级展开，L0 为根作业">L' + r.depth + '</span></td>'
+      + '<td>' + statusPill(n.status) + '</td>'
+      + '<td>' + timePill(n.start, basis) + '</td>'
+      + '<td>' + timePill(n.end, basis) + '</td>'
+      + '<td>' + durCell(n, basis) + '</td>'
+    + '</tr>';
+  }).join('');
+  tbody.innerHTML = html;
+  $('tableEl').hidden = rows.length === 0;
+  $('emptyState').hidden = rows.length !== 0;
+}
+
+function showEmpty(title, desc){
+  $('tbody').innerHTML = '';
+  $('tableEl').hidden = true;
+  $('emptyState').hidden = false;
+  $('emptyTitle').textContent = title;
+  $('emptyDesc').textContent = desc;
+  $('kpis').innerHTML = '';
+  $('legend').innerHTML = '';
+}
+
+/* =========================================================
+   主渲染
+   ========================================================= */
+function applyDateToNodes(dateStr){
+  Object.values(NODES).forEach(n => {
+    if (n.start) n.start = dateStr + n.start.slice(10);
+    if (n.end) n.end = dateStr + n.end.slice(10);
+    n.moia.forEach(m => {
+      if (m.start) m.start = dateStr + m.start.slice(10);
+      if (m.end) m.end = dateStr + m.end.slice(10);
+    });
+  });
+}
+
+function render(){
+  applyDateToNodes(state.date);
+  if (state.direction === 'down' && !state.target){
+    showEmpty('请先指定作业', '“仅下游”需先在“作业检索”中输入流程代码，确定基准作业后再查看其下游依赖。');
+    return;
+  }
+  const {roots, rows} = buildRows();
+  if (!rows.length){
+    showEmpty('该范围暂无作业数据', '当前分行 / 目标作业 / 过滤条件下没有匹配的 Kettle 作业。');
+    return;
+  }
+  const basis = computeBasis(rows);
+  renderKPIs(roots, rows);
+  renderLegend(basis);
+  renderTable(rows, basis);
+}
+
+/* =========================================================
+   检索联动
+   ========================================================= */
+function syncTargetInput(){
+  $('fTarget').value = state.target ? NODES[state.target].flow : '';
+}
+function syncDirSwitch(){
+  document.querySelectorAll('#dirSwitch button').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-dir') === state.direction);
+  });
+}
+function applyTargetSearch(){
+  const raw = $('fTarget').value.trim();
+  if (!raw){
+    if (state.target || state.inst !== 'ALL'){ state.target = ''; state.inst = 'ALL'; state.collapsed.clear(); render(); }
+    return;
+  }
+  const q = raw.toLowerCase();
+  const keys = Object.keys(NODES);
+  const pick = list => list.find(k => NODES[k].flow.toLowerCase() === q);
+  let hit = pick(keys);
+  if (!hit){
+    const partial = keys.filter(k => NODES[k].flow.toLowerCase().indexOf(q) >= 0);
+    if (partial.length === 1) hit = partial[0];
+    else if (partial.length > 1){ toast('匹配到多个作业，请输入完整流程代码'); return; }
+  }
+  if (!hit){
+    if (BRANCH_MAP[raw]){
+      state.inst = raw; state.target = ''; state.collapsed.clear();
+      render();
+      return;
+    }
+    toast('未找到匹配的实例代码或流程代码');
+    return;
+  }
+  state.target = hit;
+  state.inst = NODES[hit].inst;
+  state.collapsed.clear();
+  syncTargetInput();
+  render();
+}
+
+/* =========================================================
+   事件
+   ========================================================= */
+$('tbody').addEventListener('click', e => {
+  const tw = e.target.closest('[data-twisty]');
+  if (tw){
+    e.stopPropagation();
+    const k = tw.getAttribute('data-twisty');
+    if (state.collapsed.has(k)) state.collapsed.delete(k); else state.collapsed.add(k);
+    render();
+    return;
+  }
+  const tr = e.target.closest('tr[data-key]');
+  if (!tr || tr.getAttribute('data-type') === 'moia') return;
+  const instHit = e.target.closest('.cell-inst');
+  const flowHit = e.target.closest('.flow-code');
+  if (!instHit && !flowHit) return;
+  const n = NODES[tr.getAttribute('data-key')];
+  if (!n) return;
+  $('fTarget').value = instHit ? n.inst : n.flow;
+  applyTargetSearch();
+});
+
+let datePickerOpen = false;
+function syncDateText(){
+  $('dateText').textContent = state.date || todayStr();
+}
+$('dateTrigger').addEventListener('click', () => {
+  const el = $('fDate');
+  if (datePickerOpen){
+    el.blur();
+    datePickerOpen = false;
+    return;
+  }
+  if (typeof el.showPicker === 'function'){
+    try { el.showPicker(); datePickerOpen = true; return; } catch(err){}
+  }
+  el.focus();
+});
+$('fDate').addEventListener('blur', () => { datePickerOpen = false; });
+$('fDate').addEventListener('change', e => {
+  datePickerOpen = false;
+  state.date = e.target.value || todayStr();
+  syncDateText();
+  state.collapsed.clear();
+  render();
+});
+$('fTarget').addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); applyTargetSearch(); }
+});
+$('fTarget').addEventListener('change', applyTargetSearch);
+$('fTarget').addEventListener('input', e => {
+  if (!e.target.value.trim() && (state.target || state.inst !== 'ALL')){
+    state.target = '';
+    state.inst = 'ALL';
+    state.collapsed.clear();
+    render();
+  }
+});
+$('abnormalOnly').addEventListener('change', e => { state.abnormal = e.target.checked; render(); });
+$('dirSwitch').addEventListener('click', e => {
+  const btn = e.target.closest('[data-dir]');
+  if (!btn) return;
+  state.direction = btn.getAttribute('data-dir');
+  state.collapsed.clear();
+  syncDirSwitch();
+  render();
+});
+
+$('btnExpand').onclick = () => { state.collapsed.clear(); render(); };
+$('btnCollapse').onclick = () => {
+  state.collapsed.clear();
+  const {rows} = buildRows();
+  rows.forEach(r => { if (r.type === 'job' && r.kidsCount) state.collapsed.add(r.dirKey); });
+  render();
+};
+$('btnRefresh').onclick = () => {
+  render();
+  toast('已刷新');
+};
+$('hdrRefresh').onclick = () => {
+  render();
+  toast('已刷新');
+};
+$('hdrFull').onclick = () => {
+  if (document.fullscreenElement){
+    if (document.exitFullscreen) document.exitFullscreen();
+  } else if (document.documentElement.requestFullscreen){
+    document.documentElement.requestFullscreen();
+  }
+};
+$('btnReset').onclick = () => {
+  state.inst = 'ALL'; state.target = ''; state.query = ''; state.abnormal = false;
+  state.direction = 'both'; state.sort = 'default';
+  state.collapsed.clear(); state.date = todayStr();
+  $('fDate').value = state.date;
+  syncDateText();
+  $('abnormalOnly').checked = false;
+  $('fSort').value = 'default';
+  syncTargetInput();
+  syncDirSwitch();
+  render();
+  toast('已恢复全量视图');
+};
+$('fSort').onchange = e => { state.sort = e.target.value; render(); };
+$('btnExport').onclick = exportChainCsv;
+
+function csvCell(v){
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s;
+}
+function exportChainCsv(){
+  const {rows} = buildRows();
+  if (!rows.length){ toast('当前没有可导出的作业'); return; }
+  const head = ['实例代码','分行','流程代码','任务代码','所属层级','处理状态','开始时间','完成时间','执行时长'];
+  const lines = [head.join(',')];
+  rows.forEach(r => {
+    const n = r.n;
+    const map = r.type === 'moia' ? MOIA_STATUS : STATUS;
+    const st = (map[String(n.status)] || {}).label || '';
+    const dur = n.start && n.end ? fmtDur((T(n.end) - T(n.start))/1000) : '';
+    lines.push([
+      n.inst, BRANCH_MAP[n.inst] || '', n.flow, r.type === 'moia' ? '' : n.task,
+      r.type === 'moia' ? '前置' : r.depth, st, n.start || '', n.end || '', dur
+    ].map(csvCell).join(','));
+  });
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kettle-chain-' + state.date + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已导出 ' + rows.length + ' 行');
+}
+
+let toastTimer = null;
+function toast(msg){
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+$('fDate').value = state.date;
+syncDateText();
+syncTargetInput();
+syncDirSwitch();
+render();
+</script>
+</body>
+</html>
