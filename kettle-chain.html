@@ -123,7 +123,7 @@
   .toolbar-sub{font-size:11.5px;color:var(--muted);margin-left:10px}
   .toolbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .table-scroll{max-height:620px;overflow:auto}
-  table{width:100%;min-width:1300px;border-collapse:separate;border-spacing:0}
+  table{width:100%;min-width:1340px;border-collapse:separate;border-spacing:0}
   thead th{
     position:sticky;top:0;z-index:2;background:#f7f9fc;text-align:left;
     padding:6px 10px;font-size:11px;font-weight:600;color:#5b6779;letter-spacing:.3px;
@@ -148,7 +148,8 @@
   tr.job-row .flow-code,tr.job-row .cell-inst{cursor:pointer}
   tr.job-row .flow-code:hover{color:#1d4ed8}
   tr.job-row .cell-inst:hover .inst-code{color:#1d4ed8}
-  .flow-code.moia{font-weight:500;color:#5b3fa8;font-size:11.5px;max-width:250px}
+  .flow-code.moia{font-weight:500;color:#5b3fa8;font-size:11.5px;max-width:320px}
+  .moia-inst{display:inline-block;margin-right:5px;padding:0 4px;border-radius:3px;background:#efe7fe;color:#6d3fc0;font-size:10px;font-weight:700;letter-spacing:.3px;vertical-align:1px}
   .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
   .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e3d8fb}
@@ -277,7 +278,7 @@
     <div class="table-scroll">
       <table id="tableEl">
         <colgroup>
-          <col style="width:122px"/><col style="width:300px"/><col style="width:140px"/><col style="width:88px"/>
+          <col style="width:122px"/><col style="width:344px"/><col style="width:140px"/><col style="width:88px"/>
           <col style="width:104px"/><col style="width:160px"/><col style="width:160px"/><col style="width:160px"/>
         </colgroup>
         <thead>
@@ -337,7 +338,8 @@ const BRANCH_MAP = Object.fromEntries(BRANCHES);
      依赖实例代码 / 依赖作业代码 / 依赖作业数据日期 /
      依赖作业处理状态 / 依赖作业开始时间 / 依赖作业完成时间
    说明：
-     1. 依赖作业代码 = Kettle 流程代码（k.LCDM）或 Moia 流程代码（g.FFMC_NORM，DLK_ 开头）；
+     1. 依赖作业代码 = Kettle 流程代码（k.LCDM）或 Moia 流程代码（g.FFMC 原值，DLK_ 开头）；
+        SLDM=001 的全局作业按 DLK_TABNAME / DLK_MID_TABNAME 命名，页面不做 DLK_MID→DLK_SL 归一化；
      2. depFlow 为空表示该作业无上游依赖（对应 SQL 中 LEFT JOIN 未命中）。
    ========================================================= */
 const SQL_ROWS = [
@@ -437,17 +439,25 @@ const SQL_ROWS = [
    depInst:null, depFlow:null, depDate:"2026-10-13", depStatus:null, depStart:null, depEnd:null},
 
   /* ---------- SLDM='001' 全局 Moia 作业（被各分行作业共享） ----------
-     depFlow 已按 SQL 归一：FFMC 中的 DLK_MID 替换为 DLK_SL，JAVA 路径替换为 — */
+     全局作业按 DLK_TABNAME / DLK_MID_TABNAME 命名，页面展示 FFMC 原值，不做归一化 */
   {inst:"101", flow:"J9235", task:"11118513", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:02:01", end:"2026-10-13 09:04:51",
-   depInst:"001", depFlow:"DLK_SL_CORP_CUST_BASIC_INFO_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 04:10:02", depEnd:"2026-10-13 04:38:47"},
+   depInst:"001", depFlow:"DLK_MID_CORP_CUST_BASIC_INFO_SUM_BEJ", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 04:10:02", depEnd:"2026-10-13 04:38:47"},
   {inst:"101", flow:"J9806", task:"11118518", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:58:01", end:"2026-10-13 06:54:25",
    depInst:"001", depFlow:"DLK_GL_TB8_BRANCH_ORG_INFO", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 03:02:11", depEnd:"2026-10-13 03:19:40"},
+  {inst:"101", flow:"J9594", task:"11118516", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:31:01", end:"2026-10-13 07:56:38",
+   depInst:"001", depFlow:"DLK_MID_TB8_RTL_LOAN_ACCT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 03:40:12", depEnd:"2026-10-13 04:02:55"},
+  {inst:"101", flow:"J9717", task:"11118517", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:13:01", end:"2026-10-13 05:22:16",
+   depInst:"001", depFlow:"DLK_GL_TB8_ORG_DEPT_INFO", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 02:15:30", depEnd:"2026-10-13 02:44:18"},
   {inst:"102", flow:"J12880", task:"11119104", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:16:02", end:"2026-10-13 07:18:24",
-   depInst:"001", depFlow:"DLK_SL_RTL_LOAN_AGT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 06:20:05", depEnd:"2026-10-13 06:41:33"},
+   depInst:"001", depFlow:"DLK_MID_RTL_LOAN_AGT_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 06:20:05", depEnd:"2026-10-13 06:41:33"},
   {inst:"102", flow:"J12765", task:"11119108", sjrq:"2026-10-13", status:1, start:"2026-10-13 05:14:02", end:"2026-10-13 05:18:07",
    depInst:"001", depFlow:"DLK_GL_TB8_ACCT_DATE_DICT", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 00:02:03", depEnd:"2026-10-13 00:02:41"},
+  {inst:"102", flow:"J12882", task:"11119101", sjrq:"2026-10-13", status:1, start:"2026-10-13 08:29:02", end:"2026-10-13 08:30:59",
+   depInst:"001", depFlow:"DLK_GL_PT_JC_BATCH_CALENDAR", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 06:55:02", depEnd:"2026-10-13 07:12:40"},
+  {inst:"118", flow:"J13610", task:"11119702", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:20:01", end:"2026-10-13 07:45:20",
+   depInst:"001", depFlow:"DLK_MID_TB8_CORP_LOAN_SUM", depDate:"2026-10-13", depStatus:1, depStart:"2026-10-13 05:30:11", depEnd:"2026-10-13 06:05:22"},
   {inst:"118", flow:"J13888", task:"11119701", sjrq:"2026-10-13", status:1, start:"2026-10-13 07:50:01", end:"2026-10-13 08:05:42",
-   depInst:"001", depFlow:"DLK_SL_SM_CUST_CLASS", depDate:"2026-10-13", depStatus:0, depStart:null, depEnd:null}
+   depInst:"001", depFlow:"DLK_MID_SM_CUST_CLASS", depDate:"2026-10-13", depStatus:0, depStart:null, depEnd:null}
 ];
 
 /* 由结果集还原依赖树：Kettle 依赖进 deps，DLK_ 开头的进 moia */
@@ -756,7 +766,8 @@ function renderTable(rows, basis){
         + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span>'
           + '<span class="inst-name">' + (BRANCH_MAP[n.inst] || '') + '</span></td>'
         + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
-          + '<span class="flow-code moia" title="' + n.flow + '">' + n.flow + '</span>'
+          + '<span class="flow-code moia" title="' + n.inst + ' · ' + n.flow + '">'
+          + '<b class="moia-inst">' + n.inst + '</b>' + n.flow + '</span>'
           + '<span class="tag moia">Moia</span></div></td>'
         + '<td class="cell-task muted-dash">—</td>'
         + '<td><span class="lvl moia">前置</span></td>'
