@@ -20,6 +20,7 @@
   *{box-sizing:border-box}
   [hidden]{display:none!important}
   html,body{margin:0;padding:0}
+  html{scrollbar-gutter:stable}
   body{
     background:
       radial-gradient(1200px 500px at 12% -10%, #e8effc 0%, rgba(232,239,252,0) 60%),
@@ -122,8 +123,8 @@
   .toolbar-title{font-size:13.5px;font-weight:640;color:#1a2740}
   .toolbar-sub{font-size:11.5px;color:var(--muted);margin-left:10px}
   .toolbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .table-scroll{max-height:620px;overflow:auto}
-  table{width:100%;min-width:1340px;border-collapse:separate;border-spacing:0}
+  .table-scroll{max-height:620px;overflow-y:auto;overflow-x:auto;scrollbar-gutter:stable}
+  table{width:100%;min-width:1340px;table-layout:fixed;border-collapse:separate;border-spacing:0}
   thead th{
     position:sticky;top:0;z-index:2;background:#f7f9fc;text-align:left;
     padding:6px 10px;font-size:11px;font-weight:600;color:#5b6779;letter-spacing:.3px;
