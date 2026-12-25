@@ -233,8 +233,8 @@
 <main>
   <section class="filters">
     <div class="field date-field">
-      <label>执行日期</label>
-      <button type="button" class="date-trigger" id="dateTrigger" aria-label="选择执行日期">
+      <label>监控日期</label>
+      <button type="button" class="date-trigger" id="dateTrigger" aria-label="选择监控日期">
         <span id="dateText">—</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
       </button>
@@ -305,7 +305,7 @@
     <code>PLA.PT_JC_RW_DEP</code>（依赖边：SLDM/RWDM/DEP_SLDM/DEP_LCDM/DEP_RWDM/DEP_CLZT）、
     <code>PLA.PT_JC_RW_NEW</code>（实例：LCDM/RWDM/SJRQ/CLZT/CL_KSSJ/CL_JZSJ）、
     <code>PE.PT_JC_BD_RW_ZYYXL</code>（Moia：FFMC→FFMC_NORM、RWZT、KSSJ、JSSJ；SLDM=001 取全局作业）。
-    按 CL_KSSJ 落在所选执行日期内过滤，输出一行一条上游依赖边；Moia 作业仅作为前置依赖，不参与 Kettle 链路分层。
+    按 CL_KSSJ 落在所选监控日期内过滤，输出一行一条上游依赖边；Moia 作业仅作为前置依赖，不参与 Kettle 链路分层。
   </footer>
 </main>
 
