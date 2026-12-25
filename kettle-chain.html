@@ -580,6 +580,17 @@ function descendantsClosure(target){
   return set;
 }
 
+/* 上游作业数：逐级所有上游 Kettle 作业 + 这些作业的前置 Moia 作业 */
+const UP_COUNT_CACHE = new Map();
+function upstreamCount(key){
+  if (UP_COUNT_CACHE.has(key)) return UP_COUNT_CACHE.get(key);
+  const set = ancestorsClosure(key);
+  let count = set.size - 1;
+  set.forEach(k => { count += NODES[k].moia.length; });
+  UP_COUNT_CACHE.set(key, count);
+  return count;
+}
+
 /* 各模式的作用范围：down = 下游闭包，up = 上游闭包，both = 两者并集；null 表示全量 */
 function scopeSet(){
   if (state.direction === 'down') return state.target ? descendantsClosure(state.target) : new Set();
@@ -653,20 +664,22 @@ function buildRows(){
     seen.add(key);
     const n = NODES[key];
     const kids = sortKeys(n.deps.filter(k => inScope(k) && (!keep || keep.has(k)) && !seen.has(k)));
+    /* 前置 Moia 依赖同样算作子项，折叠时一起收起 */
+    const moias = n.moia.filter(m => {
+      if (!keep || !state.query.trim()) return true;
+      const q = state.query.trim().toLowerCase();
+      return n.flow.toLowerCase().indexOf(q) >= 0 || n.task.indexOf(q) >= 0 || m.flow.toLowerCase().indexOf(q) >= 0
+        || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
+    });
     const dirKey = key + '|' + depth;
     const collapsed = state.collapsed.has(dirKey);
-    rows.push({type:'job', key, dirKey, n, depth, kidsCount:kids.length, hasKids:kids.length > 0, collapsed, isTarget:key === state.target});
-    n.moia.forEach(m => {
-      const mKey = key + '::' + (m.inst || n.inst) + ':' + m.flow;
-      if (keep && state.query.trim()){
-        const q = state.query.trim().toLowerCase();
-        const hitQ = n.flow.toLowerCase().indexOf(q) >= 0 || n.task.indexOf(q) >= 0 || m.flow.toLowerCase().indexOf(q) >= 0
-          || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
-        if (!hitQ) return;
-      }
-      rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
-    });
+    const kidsCount = kids.length + moias.length;
+    rows.push({type:'job', key, dirKey, n, depth, kidsCount, hasKids:kidsCount > 0, collapsed, isTarget:key === state.target});
     if (!collapsed){
+      moias.forEach(m => {
+        const mKey = key + '::' + (m.inst || n.inst) + ':' + m.flow;
+        rows.push({type:'moia', key:mKey, n:Object.assign({inst:n.inst, parent:key}, m), depth:depth + 1});
+      });
       const nextPath = new Set(path);
       nextPath.add(key);
       kids.forEach(k => walk(k, depth + 1, nextPath));
@@ -763,6 +776,7 @@ function renderTable(rows, basis){
       return '<tr class="moia-row" data-key="' + r.key + '" data-type="moia">'
         + '<td class="cell-inst"><span class="inst-code" style="color:#a3aec1">' + n.inst + '</span></td>'
         + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
+          + '<span class="twisty placeholder"></span>'
           + '<span class="flow-code moia" title="' + n.inst + ' · ' + n.flow + '">' + n.flow + '</span>'
           + '<span class="tag moia">Moia</span></div></td>'
         + '<td class="cell-task muted-dash">—</td>'
@@ -776,7 +790,7 @@ function renderTable(rows, basis){
     const arrow = r.hasKids
       ? '<button class="twisty ' + (r.collapsed ? '' : 'open') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">▸</button>'
       : '<span class="twisty placeholder"></span>';
-    const upCount = n.deps.length + n.moia.length;
+    const upCount = upstreamCount(r.key);
     const upTag = upCount ? '<span class="tag pre">' + upCount + ' 个上游作业</span>' : '';
     const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
     const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
