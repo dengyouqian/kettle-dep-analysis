@@ -141,7 +141,7 @@
   .flow-cell{display:flex;align-items:center;gap:7px;min-height:24px;min-width:0}
   .twisty{width:16px;height:16px;flex:none;border:1px solid #d5deec;background:#fff;border-radius:5px;color:#64748b;font-size:11px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:.15s}
   .twisty:hover{background:#eef4ff;border-color:#9db9ee;color:#1d4ed8}
-  .twisty svg{width:9px;height:9px;display:block;transition:transform .15s}
+  .twisty svg{width:8px;height:8px;display:block;transition:transform .15s}
   .twisty.closed svg{transform:rotate(-90deg)}
   .twisty.placeholder{border-color:transparent;background:transparent;cursor:default;width:17px}
   .flow-code{font-family:var(--mono);font-size:12px;font-weight:640;color:#0f1c33;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
@@ -152,7 +152,6 @@
   .tag{font-size:9.5px;line-height:15px;padding:0 6px;border-radius:4px;background:#eef3fb;color:#4b6484;border:1px solid #e1e9f5;white-space:nowrap;font-family:var(--mono)}
   .tag.pre{background:#fff6e6;color:#a4660d;border-color:#f6e3c2}
   .tag.moia{background:#f4eeff;color:#6d3fc0;border-color:#e3d8fb}
-  .tag.fold{background:#f3f5f9;color:#64748b;border-color:#e4e9f2}
   .tag.hit{background:#e8f0ff;color:#1d4ed8;border-color:#cfdfff;font-weight:600}
   tr.job-row.is-target{background:#f4f8ff}
   tr.job-row.is-target td:first-child{box-shadow:inset 3px 0 0 #1d4ed8}
@@ -790,18 +789,17 @@ function renderTable(rows, basis){
     }
     const arrow = r.hasKids
       ? '<button class="twisty' + (r.collapsed ? ' closed' : '') + '" data-twisty="' + r.dirKey + '" title="' + (r.collapsed ? '展开 ' : '收起 ') + r.kidsCount + ' 个子作业">'
-        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>'
+        + '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 17L3 5h18z"/></svg></button>'
       : '<span class="twisty placeholder"></span>';
     const upCount = upstreamCount(r.key);
     const upTag = upCount ? '<span class="tag pre">' + upCount + ' 个上游作业</span>' : '';
-    const foldTag = (r.collapsed && r.kidsCount) ? '<span class="tag fold">已折叠 ' + r.kidsCount + ' 项</span>' : '';
     const hitTag = r.isTarget ? '<span class="tag hit">检索目标</span>' : '';
     return '<tr class="job-row' + (n.status !== 1 ? ' is-abn' : '') + (r.isTarget ? ' is-target' : '') + '" data-key="' + r.key + '" data-type="job">'
       + '<td class="cell-inst"><span class="inst-code">' + n.inst + '</span></td>'
       + '<td class="cell-flow"><div class="flow-cell" style="padding-left:' + (r.depth*18) + 'px">'
         + arrow
         + '<span class="flow-code" title="' + n.flow + '">' + n.flow + '</span>'
-        + '<span class="tag">Kettle</span>' + upTag + foldTag + hitTag + '</div></td>'
+        + '<span class="tag">Kettle</span>' + upTag + hitTag + '</div></td>'
       + '<td class="cell-task mono">' + n.task + '</td>'
       + '<td><span class="lvl" title="按依赖树从根到叶逐级展开，L0 为根作业">L' + r.depth + '</span></td>'
       + '<td>' + statusPill(n.status) + '</td>'
