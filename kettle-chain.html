@@ -651,7 +651,8 @@ function sortKeys(keys){
   return arr;
 }
 
-function buildRows(){
+function buildRows(options){
+  const ignoreCollapse = !!(options && options.ignoreCollapse);
   const scope = scopeSet();
   const inScope = k => !scope || scope.has(k);
   const roots = sortKeys(getRootKeys(scope));
@@ -672,7 +673,7 @@ function buildRows(){
         || (BRANCH_MAP[n.inst] || '').indexOf(q) >= 0;
     });
     const dirKey = key + '|' + depth;
-    const collapsed = state.collapsed.has(dirKey);
+    const collapsed = !ignoreCollapse && state.collapsed.has(dirKey);
     const kidsCount = kids.length + moias.length;
     rows.push({type:'job', key, dirKey, n, depth, kidsCount, hasKids:kidsCount > 0, collapsed, isTarget:key === state.target});
     if (!collapsed){
@@ -848,8 +849,10 @@ function render(){
     showEmpty('该范围暂无作业数据', '当前分行 / 目标作业 / 过滤条件下没有匹配的 Kettle 作业。');
     return;
   }
-  const basis = computeBasis(rows);
-  renderKPIs(roots, rows);
+  /* KPI、图例基准与层级统计始终按全量计算，不受折叠影响 */
+  const full = buildRows({ ignoreCollapse: true }).rows;
+  const basis = computeBasis(full.length ? full : rows);
+  renderKPIs(roots, full.length ? full : rows);
   renderLegend(basis);
   renderTable(rows, basis);
 }
